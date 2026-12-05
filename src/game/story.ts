@@ -1,7 +1,8 @@
 import { Vector3 } from 'three'
-import { BAG_SIZE, CHARACTERS, isBlocked, stepDef, storyHooks, useGame, type DialogueDef, type GameState, type Line, type Step } from '../state/store'
+import { CHARACTERS, isBlocked, stepDef, storyHooks, useGame, type DialogueDef, type GameState, type Line, type Step } from '../state/store'
 import type { Vars } from '../i18n'
-import { BUNDLES, ITEMS, LATEX_TREES, PLACES, POS, VPOS } from './layout'
+import { playCinematic } from './cinematics'
+import { BUNDLES, LATEX_TREES, PLACES, POS, VPOS } from './layout'
 import { rt } from './runtime'
 import { siren } from './sound'
 
@@ -44,7 +45,18 @@ const reward = (xp: number, ...cards: string[]) => {
   if (xp) g().addXp(xp)
 }
 const go = (step: Step) => g().setStep(step)
-const cut = (step: Step) => g().fadeTo(() => g().setStep(step))
+/** Fades to another step. A history card that has just popped up is read first: the fade waits until it is closed. */
+const cut = (step: Step) => {
+  const fade = () => g().fadeTo(() => g().setStep(step))
+  if (!g().cardQueue.length) return fade()
+  const stop = useGame.subscribe((s) => {
+    if (s.screen !== 'island') stop()
+    else if (!s.cardQueue.length) {
+      stop()
+      fade()
+    }
+  })
+}
 
 /* ---------- the optional mission: A New Beginning ---------- */
 
@@ -115,6 +127,8 @@ function villagers(s: GameState): Interactable[] {
     list.push(...sideMission(s))
     list.push(chat('ali', VPOS.aliGate, 'ali', ['d.ali.guard1', 'd.ali.guard2']))
     list.push(chat('sergeant', VPOS.sergeant, 'sergeant', ['d.reg.again']))
+    // Briggs is here only on the evening the families arrive
+    if (def.mood === 'dusk') list.push({ ...chat('briggs', VPOS.briggs, 'briggs', ['d.briggs.again']), r: 2.6 })
     list.push(chat('clerk', VPOS.clerk, 'clerk', ['d.ration.again']))
     list.push(chat('mama', VPOS.mamaHome, 'mama', ['d.mama.chat']))
     list.push(chat('mei', VPOS.meiHome, 'mei', ['d.mei.chat']))
@@ -211,75 +225,69 @@ function mainStory(s: GameState): Interactable[] {
             lines: [say('ali', 'd.ali1'), say('ali', 'd.ali2')],
             onEnd: () => {
               reward(10, 'darurat')
-              go('p_end')
+              cut('r_wake')
             },
           }),
         ),
       ]
 
-    case 'r_pack': {
-      const items: Interactable[] = ITEMS.filter((i) => !s.inventory.includes(i.id)).map((i) => ({
-        id: `item:${i.id}`,
-        x: i.x,
-        z: i.z,
-        r: 1.3,
-        label: 'act.take',
-        vars: { item: `@item.${i.id}` },
-        kind: 'main',
-        marker: 0.8,
-        small: true,
-        run: () => g().pickItem(i.id),
-      }))
-      const full = s.inventory.length >= BAG_SIZE
-      const ready = person(
-        'mama',
-        POS.mama,
-        () => {
-          if (g().inventory.length >= BAG_SIZE) return go('r_march')
-          talk({
-            lines: [say('mama', 'd.confirm')],
-            choices: [
-              { label: 'c.no', then: () => {} },
-              { label: 'c.yes', then: () => go('r_march') },
-            ],
-          })
+    case 'r_pack':
+      // one bundle is all the family takes
+      return [
+        {
+          id: 'luggage',
+          x: POS.luggage[0],
+          z: POS.luggage[1],
+          r: 1.5,
+          label: 'act.pick',
+          kind: 'main',
+          marker: 1.1,
+          run: () => {
+            g().showToast('toast.luggage')
+            go('r_march')
+          },
         },
-        full ? 'main' : 'talk',
-        'act.ready',
-      )
-      return [...items, ready]
-    }
+      ]
 
     case 'r_march':
+      // straight onto the lorry, and on to the New Village
+      return [spot('truck', POS.board, 2.3, () => cut('v_arrive'), 2.3)]
+
+    case 'v_post':
+      // walking up to the police post starts the scene that introduces Briggs (once per playthrough)
       return [
         spot(
-          'truck',
-          POS.board,
-          2.3,
-          () => talk({ lines: [say('mei', 'd.board1'), say('mama', 'd.board2'), say('', 'd.board3')], onEnd: () => cut('r_ride') }),
+          'post',
+          VPOS.postSpot,
+          4,
+          () => {
+            if (s.seen.includes('briggs')) return go('v_briggs')
+            g().markSeen('briggs')
+            playCinematic('briggs', () => {
+              if (g().step === 'v_post') go('v_briggs')
+            })
+          },
           2.3,
         ),
       ]
 
-    case 'v_home':
+    case 'v_briggs':
       return [
-        person('mama', VPOS.mamaHome, () => {
-          const took = ITEMS.find((i) => s.inventory.includes(i.id))
-          const left = ITEMS.find((i) => !s.inventory.includes(i.id))
-          const lines = [say('mama', 'd.home1')]
-          if (took) lines.push(say('', `res.${took.id}.t`))
-          if (left) lines.push(say('', `res.${left.id}.l`))
-          lines.push(say('papa', 'd.home2'))
-          talk({
-            lines,
-            onEnd: () => {
-              // each child's father has a different part in guarding the fence
-              const own = s.character === 'amin' ? ['homeguard'] : s.character === 'ravi' ? ['poliskhas'] : []
-              reward(20, 'briggs', 'kampungbaru', ...own)
-              go('v_register')
-            },
-          })
-        }),
+        {
+          ...person('briggs', VPOS.briggs, () =>
+            talk({
+              lines: [say('briggs', 'd.briggs1'), say('briggs', 'd.briggs2')],
+              onEnd: () => {
+                // he joins the Characters archive; the reward is given only the first time he is met
+                const first = g().discoverFigure('briggs')
+                if (first) g().addXp(30)
+                go('v_register')
+              },
+            }),
+          ),
+          r: 2.6,
+          marker: 2.3,
+        },
       ]
 
     case 'v_register':
@@ -288,7 +296,7 @@ function mainStory(s: GameState): Interactable[] {
           talk({
             lines: [say('sergeant', 'd.reg1'), say('sergeant', 'd.reg2'), say('', 'd.reg3')],
             onEnd: () => {
-              reward(20, 'pendaftaran')
+              g().addXp(20)
               go('v_ration')
             },
           }),
@@ -299,11 +307,18 @@ function mainStory(s: GameState): Interactable[] {
       return [
         person('clerk', VPOS.clerk, () =>
           talk({
-            lines: [say('clerk', 'd.ration1'), say('clerk', 'd.ration2'), say('', 'd.ration3')],
-            onEnd: () => {
-              reward(20, 'catuan')
-              go('v_evening')
-            },
+            lines: [say('clerk', 'd.ration1')],
+            onEnd: () =>
+              stampShot(() =>
+                talk({
+                  lines: [say('clerk', 'd.ration2')],
+                  onEnd: () => {
+                    // identity card and ration both in hand: now, and only now, the registration card is shown
+                    reward(20, 'pendaftaran')
+                    go('v_evening')
+                  },
+                }),
+              ),
           }),
         ),
       ]
@@ -377,7 +392,7 @@ function mainStory(s: GameState): Interactable[] {
             talk({
               lines: [say('mama', 'd.curfew.safe1'), say('papa', 'd.curfew.safe2')],
               onEnd: () => {
-                reward(40, 'berkurung')
+                g().addXp(40)
                 cut('v_night')
               },
             })
@@ -394,10 +409,11 @@ function mainStory(s: GameState): Interactable[] {
             VPOS.leaflet,
             () =>
               talk({
-                lines: [say('', 'd.leaf1'), say('papa', 'd.leaf2'), say('papa', 'd.leaf3')],
+                // the leaflet speaks for itself; the history card that follows names what it is
+                lines: [say('', 'd.leaf1')],
                 onEnd: () => {
                   reward(20, 'perangsaraf')
-                  cut('y_1955')
+                  cut('y_radio')
                 },
               }),
             'main',
@@ -431,7 +447,7 @@ function mainStory(s: GameState): Interactable[] {
           talk({
             lines: [say('ali', 'd.end1'), say('ali', 'd.end2')],
             onEnd: () => {
-              reward(20, 'tamat')
+              g().addXp(20)
               go('y_walk')
             },
           }),
@@ -454,8 +470,6 @@ export function buildInteractables(s: GameState): Interactable[] {
 
 /* ---------- scripted moments ---------- */
 
-/** Lines the soldiers bark as packing time runs down, keyed by seconds left. */
-const SHOUTS: Record<number, string> = { 45: 'shout.1', 30: 'shout.2', 15: 'shout.3', 6: 'shout.4' }
 const PUSHES = ['push.1', 'push.2', 'push.3']
 let pushCount = 0
 
@@ -475,23 +489,24 @@ export function marchPush() {
 
 /** Called once a second while a step's countdown runs. */
 export function onTick(step: Step, left: number) {
-  if (step === 'r_pack' && SHOUTS[left]) g().showToast(SHOUTS[left])
-  if (step === 'v_curfew' && left === 8) g().showToast('toast.gateclosing')
+  if (step === 'v_curfew' && left === 5) g().showToast('toast.gateclosing')
 }
 
 export function onTimeUp(step: Step) {
-  if (step === 'r_pack') {
-    talk({ lines: [say('soldier', 'd.timeup')], onEnd: () => go('r_march') })
-  } else if (step === 'v_curfew') {
+  if (step === 'v_curfew') {
     siren(false)
     talk({
       lines: [say('guard', 'd.curfew.caught1'), say('guard', 'd.curfew.caught2'), say('', 'd.curfew.caught3')],
-      onEnd: () => {
-        reward(0, 'berkurung')
-        cut('v_night')
-      },
+      onEnd: () => cut('v_night'),
     })
   }
+}
+
+/** The ration clerk stamps the family's card: a short close shot, then `then` carries on. */
+function stampShot(then: () => void) {
+  playCinematic('chop', () => {
+    if (g().step === 'v_ration') then()
+  })
 }
 
 /** Runs `fn` shortly after a step begins, unless the story has already moved on. */
@@ -506,12 +521,20 @@ storyHooks.onEnter = (step) => {
   siren(false)
   switch (step) {
     case 'r_wake':
+      g().showBanner('banner.later')
       soon(step, 900, () =>
         talk({
-          lines: [say('soldier', 'd.raid1'), say('papa', 'd.raid2'), say('officer', 'd.officer1'), say('officer', 'd.officer2'), say('mama', 'd.mama4')],
+          lines: [say('soldier', 'd.raid1'), say('papa', 'd.raid2'), say('officer', 'd.officer1'), say('officer', 'd.officer2')],
           onEnd: () => go('r_pack'),
         }),
       )
+      break
+    case 'v_post':
+      // straight after the title card, before the player has walked anywhere
+      talk({ lines: [say('papa', 'd.arrive')] })
+      break
+    case 'y_radio':
+      g().showBanner('banner.1955')
       break
     case 'r_march':
       pushCount = 0

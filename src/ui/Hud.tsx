@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { ALL_CARDS, BAG_SIZE, isBlocked, stepDef, useGame } from '../state/store'
+import { ALL_CARDS, ALL_FIGURES, isBlocked, stepDef, useGame } from '../state/store'
 import { useT } from '../i18n'
-import { ESTATE, FAMILY_HOUSE, HOUSE, HOUSE_SIZE, HOUSES, ITEMS, PLACES, ROAD_Z, VILLAGE } from '../game/layout'
+import { ESTATE, FAMILY_HOUSE, HOUSE, HOUSE_SIZE, HOUSES, PLACES, ROAD_Z, VILLAGE } from '../game/layout'
 import { rt, ui } from '../game/runtime'
 import { buildInteractables, onTick, onTimeUp } from '../game/story'
+import { AiButton } from './AiHelper'
+import { CinematicOverlay, FoundNotice } from './Cinematic'
 import LangToggle from './LangToggle'
-import { CardPopup, DialogueBox, EndScreen, Journal, RideCard, Shop, TitleCard } from './Overlays'
+import { CardPopup, DialogueBox, EndScreen, Journal, Shop, TitleCard } from './Overlays'
 
 /** A round map centred on the player, north at the top. Gold is the story, blue the optional mission. */
 function Minimap() {
@@ -136,19 +138,20 @@ export default function Hud() {
   const nearby = useGame((s) => s.nearby)
   const dialogue = useGame((s) => s.dialogue)
   const cards = useGame((s) => s.cards)
+  const figures = useGame((s) => s.figures)
   const cardQueue = useGame((s) => s.cardQueue)
   const journalOpen = useGame((s) => s.journalOpen)
   const shopOpen = useGame((s) => s.shopOpen)
-  const inventory = useGame((s) => s.inventory)
   const latex = useGame((s) => s.latex)
   const timeLeft = useGame((s) => s.timeLeft)
   const toast = useGame((s) => s.toast)
+  const banner = useGame((s) => s.banner)
+  const cine = useGame((s) => s.cine)
   const xp = useGame((s) => s.xp)
   const side = useGame((s) => s.side)
   const bundles = useGame((s) => s.bundles)
 
   const def = stepDef(step)
-  const packing = step === 'r_pack'
   const overlay = !!def.overlay
 
   // A step's countdown pauses while a dialogue, card or menu is open.
@@ -167,29 +170,39 @@ export default function Hud() {
 
   const near = useMemo(
     () => (nearby ? buildInteractables(useGame.getState()).find((i) => i.id === nearby && !i.auto) : undefined),
-    [nearby, step, inventory, latex, side, bundles],
+    [nearby, step, latex, side, bundles],
   )
   const showSide = def.free && def.year === '1950' && side !== 'done'
 
   return (
     <div className="ui">
-      <div className="topleft">
-        <button className="btn ghost small" onClick={() => useGame.getState().fadeTo(useGame.getState().exitToHub)} aria-label={t('ui.islands')}>
-          🏝️ <span className="wide-only">{t('ui.islands')}</span>
-        </button>
-        <span className="year">{def.year}</span>
-      </div>
-      <div className="topright">
-        <span className="xp" aria-label="XP">
-          ⭐ {xp} XP
-        </span>
-        <button className="btn ghost small" onClick={() => useGame.getState().setJournal(true)} aria-label={t('ui.journal')}>
-          📖 {cards.length}/{ALL_CARDS.length}
-        </button>
-        <LangToggle />
-      </div>
+      {/* a cut-scene clears the whole HUD away */}
+      {!cine && (
+        <>
+          <div className="topleft">
+            <button className="btn ghost small" onClick={() => useGame.getState().fadeTo(useGame.getState().exitToHub)} aria-label={t('ui.islands')}>
+              🏝️ <span className="wide-only">{t('ui.islands')}</span>
+            </button>
+            <span className="year">{def.year}</span>
+          </div>
+          <div className="topright">
+            <AiButton />
+            <span className="xp" aria-label="XP">
+              ⭐ {xp} XP
+            </span>
+            <button className="btn ghost small" onClick={() => useGame.getState().setJournal(true, 'cards')} aria-label={t('ui.journal')}>
+              📖 {cards.length}/{ALL_CARDS.length}
+            </button>
+            <button className="btn ghost small" onClick={() => useGame.getState().setJournal(true, 'figures')} aria-label={t('ui.figures')} title={t('ui.figures')}>
+              👤 <span className="wide-only">{t('ui.figures')} </span>
+              {figures.length}/{ALL_FIGURES.length}
+            </button>
+            <LangToggle />
+          </div>
+        </>
+      )}
 
-      {!overlay && (
+      {!overlay && !cine && (
         <div className="tracker">
           {def.objective && (
             <div className={'trk main' + (def.timer ? ' urgent' : '')}>
@@ -209,7 +222,7 @@ export default function Hud() {
         </div>
       )}
 
-      {!overlay && <Minimap />}
+      {!overlay && !cine && <Minimap />}
 
       <div
         className="waypoint"
@@ -222,43 +235,33 @@ export default function Hud() {
         <span />
       </div>
 
-      {toast && (
+      {toast && !cine && (
         <div className="toast" key={toast.n}>
           {t(toast.key, toast.vars)}
         </div>
       )}
 
-      {!overlay && !dialogue && (
+      {!overlay && !dialogue && !cine && (
         <div className="bottom">
           {near && (
             <button className="btn interact" onClick={near.run}>
               {t(near.label, near.vars)} <kbd>E</kbd>
             </button>
           )}
-          {packing && (
-            <div className="bag" aria-label={t('ui.bag')}>
-              <span className="bag-title">
-                🎒 {inventory.length}/{BAG_SIZE}
-              </span>
-              {Array.from({ length: BAG_SIZE }, (_, i) => {
-                const item = ITEMS.find((it) => it.id === inventory[i])
-                return item ? (
-                  <button key={i} className="slot full" title={t(`item.${item.id}`)} onClick={() => useGame.getState().dropItem(item.id)}>
-                    <span className="icon">{item.icon}</span>
-                    <span className="name">{t(`item.${item.id}`)}</span>
-                  </button>
-                ) : (
-                  <div key={i} className="slot" />
-                )
-              })}
-            </div>
-          )}
         </div>
       )}
 
+      {banner && !cine && (
+        <div className="banner" key={banner.n}>
+          {t(banner.key)}
+        </div>
+      )}
+
+      <CinematicOverlay />
+      {!cine && !overlay && <FoundNotice />}
+
       {dialogue && <DialogueBox />}
       {def.overlay === 'title' && <TitleCard step={step} key={step} />}
-      {def.overlay === 'ride' && <RideCard />}
       {def.overlay === 'end' && <EndScreen />}
       {shopOpen && <Shop />}
       {journalOpen && <Journal />}

@@ -230,21 +230,21 @@ export const wireTex = () =>
   )
 
 /** A painted signboard. */
-export function signTex(text: string, sub = '') {
-  return once(`sign:${text}:${sub}`, () =>
+export function signTex(text: string, sub = '', bg = '#e9e1cc', fg = '#231f1a') {
+  return once(`sign:${text}:${sub}:${bg}`, () =>
     paint(512, 128, 15, (ctx, w, h) => {
-      ctx.fillStyle = '#e9e1cc'
+      ctx.fillStyle = bg
       ctx.fillRect(0, 0, w, h)
-      ctx.strokeStyle = '#2a2520'
+      ctx.strokeStyle = fg
       ctx.lineWidth = 8
       ctx.strokeRect(4, 4, w - 8, h - 8)
-      ctx.fillStyle = '#231f1a'
+      ctx.fillStyle = fg
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.font = `bold ${sub ? 54 : 66}px Georgia, serif`
+      ctx.font = `bold ${sub ? 54 : 66}px Georgia, 'Noto Serif SC', 'Microsoft YaHei', serif`
       ctx.fillText(text, w / 2, sub ? h * 0.4 : h / 2, w - 40)
       if (sub) {
-        ctx.font = '28px Georgia, serif'
+        ctx.font = `28px Georgia, 'Noto Serif SC', 'Microsoft YaHei', serif`
         ctx.fillText(sub, w / 2, h * 0.76, w - 40)
       }
       // weathering
@@ -256,6 +256,309 @@ export function signTex(text: string, sub = '') {
     }),
   )
 }
+
+/** What is pinned to each notice board. Notices of the time were printed in several languages. */
+const NOTICES: Record<string, [string, string, string][]> = {
+  curfew: [
+    ['NOTIS · NOTICE · 通告', 'PERINTAH BERKURUNG', 'CURFEW · 戒嚴'],
+    ['KAD PENGENALAN', 'MESTI DIBAWA', 'CARRY YOUR IDENTITY CARD'],
+    ['SEMUA ORANG', 'AKAN DIPERIKSA', 'ALL PERSONS WILL BE SEARCHED'],
+  ],
+  ration: [
+    ['CATUAN BERAS', 'RICE RATION', '米糧配給'],
+    ['TUNJUKKAN KAD', 'SHOW YOUR CARD', '出示身份證'],
+    ['TIADA MAKANAN', 'KELUAR PAGAR', 'NO FOOD BEYOND THE FENCE'],
+  ],
+  village: [
+    ['PENGUMUMAN', 'ANNOUNCEMENT', '佈告'],
+    ['SEKOLAH', 'KLINIK', 'BEKALAN AIR'],
+    ['HOME GUARD', 'SUKARELAWAN', 'DIPERLUKAN'],
+  ],
+}
+/**
+ * A paper map of the Malay Peninsula with pencilled marks, for the planning table.
+ * The outline is a rough sketch for set dressing, not a survey.
+ */
+export function mapTex() {
+  return once('map', () =>
+    paint(512, 360, 23, (ctx, w, h, rnd) => {
+      ctx.fillStyle = '#e4d8b6'
+      ctx.fillRect(0, 0, w, h)
+      for (let i = 0; i < 900; i++) {
+        ctx.fillStyle = rnd() > 0.5 ? 'rgba(120,96,58,0.07)' : 'rgba(255,250,230,0.09)'
+        ctx.fillRect(rnd() * w, rnd() * h, 2 + rnd() * 5, 2 + rnd() * 5)
+      }
+      // the sea, then the land
+      ctx.fillStyle = 'rgba(126,160,170,0.32)'
+      ctx.fillRect(14, 14, w - 28, h - 28)
+      const coast: [number, number][] = [
+        [222, 24], [208, 62], [200, 96], [210, 146], [230, 200], [258, 252], [292, 296], [322, 326],
+        [340, 298], [333, 232], [320, 172], [308, 112], [284, 52], [256, 36], [238, 20],
+      ]
+      ctx.beginPath()
+      coast.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+      ctx.closePath()
+      ctx.fillStyle = '#d9c898'
+      ctx.fill()
+      ctx.lineWidth = 2.5
+      ctx.strokeStyle = '#4a3b26'
+      ctx.stroke()
+      // the forested spine of the peninsula
+      ctx.fillStyle = 'rgba(86,112,70,0.45)'
+      ctx.beginPath()
+      ctx.ellipse(272, 150, 26, 96, -0.22, 0, Math.PI * 2)
+      ctx.fill()
+      // grid lines and folds
+      ctx.strokeStyle = 'rgba(60,48,30,0.22)'
+      ctx.lineWidth = 1
+      for (let x = 64; x < w; x += 64) {
+        ctx.beginPath()
+        ctx.moveTo(x, 14)
+        ctx.lineTo(x, h - 14)
+        ctx.stroke()
+      }
+      for (let y = 60; y < h; y += 60) {
+        ctx.beginPath()
+        ctx.moveTo(14, y)
+        ctx.lineTo(w - 14, y)
+        ctx.stroke()
+      }
+      ctx.strokeStyle = 'rgba(70,52,30,0.35)'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.moveTo(w / 2, 0)
+      ctx.lineTo(w / 2, h)
+      ctx.moveTo(0, h / 2)
+      ctx.lineTo(w, h / 2)
+      ctx.stroke()
+      // pencilled marks where settlements are planned
+      for (const [x, y] of [[226, 110], [240, 168], [262, 214], [290, 262], [312, 240], [300, 190], [318, 292], [250, 80]]) {
+        ctx.strokeStyle = '#a3261c'
+        ctx.lineWidth = 2.5
+        ctx.beginPath()
+        ctx.arc(x, y, 6, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.fillStyle = '#a3261c'
+        ctx.fillRect(x - 1.5, y - 1.5, 3, 3)
+      }
+      ctx.fillStyle = '#3a2d1c'
+      ctx.font = 'bold 30px Georgia, serif'
+      ctx.fillText('MALAYA', 34, 62)
+      ctx.font = '18px Georgia, serif'
+      ctx.fillText('1950', 36, 88)
+      // compass rose
+      ctx.strokeStyle = '#3a2d1c'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.moveTo(440, 300)
+      ctx.lineTo(440, 250)
+      ctx.moveTo(418, 276)
+      ctx.lineTo(462, 276)
+      ctx.stroke()
+      ctx.font = 'bold 16px Georgia, serif'
+      ctx.fillText('N', 434, 244)
+      ctx.strokeStyle = '#3a2d1c'
+      ctx.lineWidth = 3
+      ctx.strokeRect(14, 14, w - 28, h - 28)
+    }),
+  )
+}
+
+/** A family's ration card: a printed form with a row of weekly boxes. Seen close up when it is stamped. */
+export function rationCardTex() {
+  return once('rationcard', () =>
+    paint(400, 560, 31, (ctx, w, h, rnd) => {
+      ctx.fillStyle = '#eee5cc'
+      ctx.fillRect(0, 0, w, h)
+      for (let i = 0; i < 700; i++) {
+        ctx.fillStyle = rnd() > 0.5 ? 'rgba(120,96,58,0.06)' : 'rgba(255,252,238,0.1)'
+        ctx.fillRect(rnd() * w, rnd() * h, 2 + rnd() * 5, 2 + rnd() * 5)
+      }
+      const ink = '#2f2a24'
+      ctx.strokeStyle = ink
+      ctx.fillStyle = ink
+      ctx.lineWidth = 3
+      ctx.strokeRect(14, 14, w - 28, h - 28)
+      ctx.textAlign = 'center'
+      ctx.font = 'bold 34px Georgia, serif'
+      ctx.fillText('KAD CATUAN', w / 2, 62)
+      ctx.font = '17px Georgia, serif'
+      ctx.fillText('RATION CARD', w / 2, 86)
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.moveTo(34, 100)
+      ctx.lineTo(w - 34, 100)
+      ctx.stroke()
+      // the family's details, filled in by hand
+      ctx.textAlign = 'left'
+      const rows = ['Nama ketua keluarga', 'No. rumah', 'Bilangan ahli keluarga']
+      rows.forEach((label, i) => {
+        const y = 134 + i * 44
+        ctx.fillStyle = ink
+        ctx.font = '14px Georgia, serif'
+        ctx.fillText(label, 34, y)
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(34, y + 16)
+        ctx.lineTo(w - 34, y + 16)
+        ctx.stroke()
+        // a scribble standing in for handwriting
+        ctx.strokeStyle = '#27356b'
+        ctx.lineWidth = 1.6
+        ctx.beginPath()
+        let x = 200 + rnd() * 10
+        ctx.moveTo(x, y + 8)
+        const end = x + 60 + rnd() * 80
+        while (x < end) {
+          x += 5 + rnd() * 6
+          ctx.lineTo(x, y + 2 + rnd() * 10)
+        }
+        ctx.stroke()
+        ctx.strokeStyle = ink
+      })
+      // one box a week for the rice ration
+      ctx.fillStyle = ink
+      ctx.font = 'bold 15px Georgia, serif'
+      ctx.fillText('CATUAN BERAS MINGGUAN', 34, 284)
+      ctx.lineWidth = 1.5
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 4; c++) {
+          const x = 34 + c * 83
+          const y = 298 + r * 112
+          ctx.strokeRect(x, y, 83, 112)
+          ctx.font = '12px Georgia, serif'
+          ctx.fillText(`Minggu ${r * 4 + c + 1}`, x + 7, y + 17)
+        }
+      }
+      ctx.font = '11px Georgia, serif'
+      ctx.textAlign = 'center'
+      ctx.fillText('Kad ini mesti ditunjukkan setiap kali mengambil catuan.', w / 2, h - 28)
+    }),
+  )
+}
+
+/** The red mark a rubber stamp leaves on the ration card, with the gaps of a hand-inked impression. */
+export function stampMarkTex() {
+  return once('stampmark', () =>
+    paint(320, 150, 37, (ctx, w, h, rnd) => {
+      ctx.clearRect(0, 0, w, h)
+      const red = '#b3261c'
+      ctx.strokeStyle = red
+      ctx.fillStyle = red
+      ctx.lineWidth = 7
+      ctx.strokeRect(10, 10, w - 20, h - 20)
+      ctx.lineWidth = 2
+      ctx.strokeRect(22, 22, w - 44, h - 44)
+      ctx.textAlign = 'center'
+      ctx.font = 'bold 40px Arial, sans-serif'
+      ctx.fillText('CATUAN', w / 2, 72)
+      ctx.font = 'bold 24px Arial, sans-serif'
+      ctx.fillText('DIKELUARKAN', w / 2, 104)
+      ctx.font = 'bold 15px Arial, sans-serif'
+      ctx.fillText('KAMPUNG BARU · 1950', w / 2, 124)
+      // where the ink did not take
+      ctx.globalCompositeOperation = 'destination-out'
+      for (let i = 0; i < 260; i++) {
+        ctx.fillStyle = `rgba(0,0,0,${0.25 + rnd() * 0.6})`
+        ctx.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 4, 1 + rnd() * 2.5)
+      }
+      ctx.globalCompositeOperation = 'source-over'
+    }),
+  )
+}
+
+export type NoticeKind = 'curfew' | 'ration' | 'village'
+
+/** A wooden board with three weathered paper notices pinned to it. */
+export function noticeTex(kind: NoticeKind) {
+  return once(`notice:${kind}`, () =>
+    paint(512, 320, 16, (ctx, w, h, rnd) => {
+      ctx.fillStyle = '#6a513a'
+      ctx.fillRect(0, 0, w, h)
+      for (let i = 0; i < 60; i++) {
+        ctx.strokeStyle = rnd() > 0.5 ? 'rgba(40,26,14,0.35)' : 'rgba(170,135,95,0.25)'
+        ctx.lineWidth = 1 + rnd() * 2
+        const y = rnd() * h
+        ctx.beginPath()
+        ctx.moveTo(0, y)
+        ctx.lineTo(w, y + rnd() * 8 - 4)
+        ctx.stroke()
+      }
+      NOTICES[kind].forEach((lines, i) => {
+        const pw = 148
+        const ph = 210 - (i % 2) * 34
+        ctx.save()
+        ctx.translate(20 + i * 162 + pw / 2, 40 + (i % 2) * 22 + ph / 2)
+        ctx.rotate((rnd() - 0.5) * 0.09)
+        ctx.fillStyle = ['#e7dfc8', '#ddd3b6', '#ece6d4'][i]
+        ctx.fillRect(-pw / 2, -ph / 2, pw, ph)
+        ctx.fillStyle = '#2a241c'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        lines.forEach((line, k) => {
+          ctx.font = `${k === 0 ? 'bold 17' : '15'}px Georgia, 'Noto Serif SC', 'Microsoft YaHei', serif`
+          ctx.fillText(line, 0, -ph / 2 + 34 + k * 30, pw - 14)
+        })
+        // lines of small print
+        ctx.fillStyle = 'rgba(42,36,28,0.45)'
+        for (let k = 0; k < 5; k++) ctx.fillRect(-pw / 2 + 14, -ph / 2 + 124 + k * 14, pw - 28 - (k === 4 ? 40 : 0), 3)
+        // the pin
+        ctx.fillStyle = '#7a2a22'
+        ctx.beginPath()
+        ctx.arc(0, -ph / 2 + 9, 4, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+      })
+    }),
+  )
+}
+
+/** Woven rattan, for baskets. */
+export const weaveTex = () =>
+  once('weave', () =>
+    paint(
+      128,
+      128,
+      17,
+      (ctx, w, h, rnd) => {
+        ctx.fillStyle = '#a8895a'
+        ctx.fillRect(0, 0, w, h)
+        const step = 16
+        for (let y = 0; y < h; y += step) {
+          for (let x = 0; x < w; x += step) {
+            const over = ((x + y) / step) % 2 === 0
+            ctx.fillStyle = over ? `rgb(${186 + rnd() * 20}, ${152 + rnd() * 18}, ${100 + rnd() * 16})` : `rgb(${128 + rnd() * 16}, ${100 + rnd() * 14}, ${62 + rnd() * 12})`
+            ctx.fillRect(x + 1, y + 1, step - 2, step - 2)
+          }
+        }
+      },
+      true,
+    ),
+  )
+
+/** Coarse jute cloth, for sacks and sandbags. */
+export const burlapTex = () =>
+  once('burlap', () =>
+    paint(
+      128,
+      128,
+      18,
+      (ctx, w, h, rnd) => {
+        ctx.fillStyle = '#b9a67c'
+        ctx.fillRect(0, 0, w, h)
+        for (let i = 0; i < w; i += 3) {
+          ctx.fillStyle = `rgba(${90 + rnd() * 50}, ${74 + rnd() * 40}, ${44 + rnd() * 30}, 0.35)`
+          ctx.fillRect(i, 0, 1, h)
+          ctx.fillRect(0, i, w, 1)
+        }
+        for (let i = 0; i < 500; i++) {
+          ctx.fillStyle = rnd() > 0.5 ? 'rgba(235,222,188,0.3)' : 'rgba(70,56,34,0.3)'
+          ctx.fillRect(rnd() * w, rnd() * h, 2, 2)
+        }
+      },
+      true,
+    ),
+  )
 
 export const cloudTex = () =>
   once('cloud', () =>

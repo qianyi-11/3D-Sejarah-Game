@@ -3,6 +3,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { DoubleSide, MeshBasicMaterial, MeshStandardMaterial, Object3D, Shape, type Group, type InstancedMesh, type SpotLight } from 'three'
 import { FAMILY_HOUSE, HOUSE_SIZE, HOUSES, PLACES, VILLAGE, type HouseDef } from './layout'
 import { VegetablePatch } from './models'
+import { VillageDressing } from './props'
 import { photoMaterial, signTex, wireTex } from './textures'
 
 /* The New Village: plank houses under zinc and attap roofs, ringed with barbed wire. */
@@ -236,6 +237,10 @@ function Gate({ mats, open, sign }: { mats: Mats; open: boolean; sign: string })
           <cylinderGeometry args={[0.055, 0.055, v.gateHalf * 2 - 0.4, 8]} />
           <meshStandardMaterial color="#b9342a" roughness={0.6} />
         </mesh>
+        <mesh position={[0, -0.05, 0.42]} castShadow>
+          <boxGeometry args={[0.3, 0.34, 0.5]} />
+          <meshStandardMaterial color="#3a3632" roughness={0.7} metalness={0.4} />
+        </mesh>
         {[-1.2, -2.6, -4].map((bz) => (
           <mesh key={bz} position={[0, 0, bz]} rotation-x={Math.PI / 2}>
             <cylinderGeometry args={[0.058, 0.058, 0.5, 8]} />
@@ -243,29 +248,6 @@ function Gate({ mats, open, sign }: { mats: Mats; open: boolean; sign: string })
           </mesh>
         ))}
       </group>
-      {/* sentry hut and sandbags just inside */}
-      <group position={[2.2, 0, 4.6]}>
-        <mesh position-y={1.1} material={mats.wallPale} castShadow>
-          <boxGeometry args={[1.3, 2.2, 1.3]} />
-        </mesh>
-        <mesh position-y={2.32} rotation-z={0.12} material={mats.zinc} castShadow>
-          <boxGeometry args={[1.7, 0.04, 1.7]} />
-        </mesh>
-      </group>
-      {[0, 1, 2].map((row) =>
-        Array.from({ length: 5 - row }, (_, i) => (
-          <mesh
-            key={`${row}-${i}`}
-            position={[1.1, 0.14 + row * 0.24, -5.6 + i * 0.62 + row * 0.31]}
-            rotation-x={Math.PI / 2}
-            scale={[1, 1, 0.6]}
-            material={mats.sandbag}
-            castShadow
-          >
-            <capsuleGeometry args={[0.17, 0.3, 4, 8]} />
-          </mesh>
-        )),
-      )}
     </group>
   )
 }
@@ -359,18 +341,6 @@ function Watchtower({ x, z, mats, night, sweep }: { x: number; z: number; mats: 
 
 /* ---------- the places people gather ---------- */
 
-function Sacks({ x, z, mats, n = 5 }: { x: number; z: number; mats: Mats; n?: number }) {
-  return (
-    <group position={[x, 0, z]}>
-      {Array.from({ length: n }, (_, i) => (
-        <mesh key={i} position={[(i % 3) * 0.52 - 0.5, 0.16 + Math.floor(i / 3) * 0.3, (i % 2) * 0.12]} rotation-z={Math.PI / 2} rotation-y={i * 0.3} scale={[0.75, 1, 1]} material={mats.sack} castShadow>
-          <capsuleGeometry args={[0.2, 0.42, 4, 10]} />
-        </mesh>
-      ))}
-    </group>
-  )
-}
-
 function Table({ x, z, w = 1.4, mats }: { x: number; z: number; w?: number; mats: Mats }) {
   return (
     <group position={[x, 0, z]}>
@@ -407,11 +377,6 @@ function Places({ mats, night, year }: { mats: Mats; night: boolean; year: strin
       {/* ration centre: an open shed with a counter and sacks of rice */}
       <Hut x={stall.x} z={stall.z} w={stall.w} d={stall.d} face={1} roof="rust" mats={mats} open />
       <Sign text="CATUAN" sub="BERAS · RICE" x={stall.x} y={2.75} z={stall.z + stall.d / 2 + 0.14} w={2.6} />
-      <Sacks x={stall.x - 1.2} z={stall.z - 0.4} mats={mats} n={6} />
-      <Sacks x={stall.x + 1.4} z={stall.z - 0.6} mats={mats} n={5} />
-      <mesh position={[stall.x + 0.9, 1.12, stall.z + stall.d / 2]} material={mats.metal} castShadow>
-        <cylinderGeometry args={[0.16, 0.2, 0.22, 12]} />
-      </mesh>
 
       {/* Mr Wong's tailor shop; from 1955 its radio draws a crowd */}
       <Hut x={shop.x} z={shop.z} w={shop.w} d={shop.d} face={-1} roof="zinc" mats={mats} open lit={night} />
@@ -503,17 +468,6 @@ function Clutter({ mats }: { mats: Mats }) {
           ))}
         </group>
       ))}
-      {[
-        [122.4, 21.4],
-        [106.6, 5.4],
-        [150, 14.6],
-        [140.2, 0.4],
-      ].map(([x, z], i) => (
-        <mesh key={i} position={[x, 0.44, z]} castShadow>
-          <cylinderGeometry args={[0.29, 0.29, 0.88, 14]} />
-          <meshStandardMaterial color={i % 2 ? '#5a3a2a' : '#3f4a52'} roughness={0.7} metalness={0.4} />
-        </mesh>
-      ))}
       <VegetablePatch x={164} z={-17} fenced={false} />
       <VegetablePatch x={106} z={36.5} fenced={false} />
       <VegetablePatch x={164.5} z={14} fenced={false} />
@@ -521,7 +475,7 @@ function Clutter({ mats }: { mats: Mats }) {
   )
 }
 
-export function Village({ night, year, gateOpen, sign }: { night: boolean; year: string; gateOpen: boolean; sign: string }) {
+export function Village({ night, lit, year, gateOpen, sign }: { night: boolean; lit: boolean; year: string; gateOpen: boolean; sign: string }) {
   const mats = useMaterials()
   const roofOf = (h: HouseDef, i: number) => (h.roof === 'thatch' ? 'thatch' : i % 3 === 1 ? 'rust' : 'zinc')
   return (
@@ -547,6 +501,7 @@ export function Village({ night, year, gateOpen, sign }: { night: boolean; year:
       ))}
       <Places mats={mats} night={night} year={year} />
       <Clutter mats={mats} />
+      <VillageDressing night={night} lit={lit} />
       {night && (
         <>
           <pointLight position={[FAMILY_HOUSE.x - 1.2, 1.6, FAMILY_HOUSE.z - 3]} color="#ffb866" intensity={16} distance={14} decay={1.6} />

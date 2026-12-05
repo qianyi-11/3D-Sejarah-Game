@@ -1,4 +1,4 @@
-/* The one sound in the game so far: the curfew siren, made with the browser's own oscillator. */
+/* The game's few sounds, made with the browser's own oscillator: the curfew siren and a rubber stamp. */
 
 let ctx: AudioContext | null = null
 let stop: (() => void) | null = null
@@ -36,5 +36,25 @@ export function siren(on: boolean) {
     }
   } catch {
     /* no audio available: the game plays on silently */
+  }
+}
+
+/** A dull thud: the ration clerk's rubber stamp coming down. */
+export function thump() {
+  try {
+    ctx ??= new AudioContext()
+    void ctx.resume()
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(150, ctx.currentTime)
+    osc.frequency.exponentialRampToValueAtTime(55, ctx.currentTime + 0.1)
+    gain.gain.setValueAtTime(0.25, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14)
+    osc.connect(gain).connect(ctx.destination)
+    osc.start()
+    osc.stop(ctx.currentTime + 0.16)
+  } catch {
+    /* no audio available */
   }
 }

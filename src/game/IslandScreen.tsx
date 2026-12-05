@@ -1,8 +1,10 @@
 import { Canvas, useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { DoubleSide, Object3D, Vector3, type Group, type InstancedMesh, type PerspectiveCamera } from 'three'
-import { CHARACTERS, isBlocked, stepDef, useGame } from '../state/store'
+import { CHARACTERS, isBlocked, stepDef, stepIndex, useGame, type Step } from '../state/store'
 import { CAST } from './cast'
+import { cineAim, cinematicPose, cineTime, skipCinematic, stopCinematic } from './cinematics'
+import { MAX_CADENCE, MOVE_SPEED_MULTIPLIER, MOVE_STEP, PLAYER_SPEED, SPRINT_FACTOR, STRIDE } from './config'
 import Hud from '../ui/Hud'
 import { Atmosphere, Forest, Grass, Terrain, TropicalPlants } from './Environment'
 import {
@@ -11,28 +13,64 @@ import {
   confine,
   ESTATE,
   HOUSE,
-  ITEMS,
   PLACES,
   POS,
   RAID_SOLDIERS,
+  RATION_CARD,
   ROAD_Z,
   TRUCK,
   VPOS,
 } from './layout'
-import { Bicycle, Figure, House, ItemModel, LogFence, Marker, Person, TappingCup, Truck, VegetablePatch, Walker, type Gait, type Look } from './models'
+import { Bicycle, Figure, House, ItemModel, LogFence, MapTable, Marker, Person, RationStamp, TappingCup, Truck, VegetablePatch, Walker, type Gait, type Look } from './models'
 import { LOW_QUALITY, rt, tap, ui } from './runtime'
 import { buildInteractables, marchPush, triggerNearby, type Interactable } from './story'
 import { Village } from './village'
 
-/** Jogging pace in metres per second. */
-const SPEED = 4.6
 const JUMP = 4.4
+/** How wide the player's arms and legs swing at a run (1 is a walk). */
+const RUN_SWING = 1.18
 const GRAVITY = 13
 
 /** The player grows up as the years pass. */
 const sizeIn = (year: string) => (year === '1960' ? 1 : year === '1955' ? 0.92 : 0.82)
 
+/** Briggs and the map table are in the village only on the evening the families arrive. */
+const BRIGGS_STEPS = ['v_arrive', 'v_post', 'v_briggs', 'v_register', 'v_ration', 'v_evening']
+/**
+ * Briggs is drawn with the model the project owner supplied (public/models/briggs.glb). The rest of
+ * this look is the plain khaki-uniformed stand-in shown while that file loads, or if it is missing.
+ */
+const BRIGGS: Look = {
+  model: 'briggs',
+  shirt: '#8e8758',
+  pants: '#7d774c',
+  skin: '#e0b996',
+  hair: '#8f8c86',
+  brows: '#7d7a74',
+  hat: 'peaked',
+  hatColor: '#8a8356',
+  longSleeves: true,
+  uniform: true,
+  belt: '#5a3a22',
+  shoes: '#3a2416',
+}
+/** The officer who reports to Briggs at the map table. */
+const AIDE: Look = {
+  shirt: '#959061',
+  pants: '#837d52',
+  skin: '#e6c2a2',
+  hair: '#6a4f2e',
+  brows: '#5a4226',
+  hat: 'cap',
+  hatColor: '#6f6a45',
+  uniform: true,
+  belt: '#4a3524',
+}
+
 const SOLDIER: Look = { shirt: '#5f6b45', pants: '#566240', skin: '#c9966a', hat: 'bush', hatColor: '#4f5a3a', longSleeves: true, rifle: true, shoes: '#1e1b17' }
+
+/** A lorry stands at the old home on the morning of the move, and in the village for the rest of 1950. */
+const lorryParked = (step: Step) => (stepDef(step).zone === 'home' ? step.startsWith('r_') : stepDef(step).year === '1950')
 
 /* ---------- the player ---------- */
 
@@ -43,8 +81,9 @@ function Player() {
   const outfit = useGame((s) => s.outfit)
   const who = useGame((s) => s.character)
   const def = stepDef(step)
-  const lorryAtHome = step.startsWith('r_')
-  const colliders = useMemo(() => collidersFor(def.zone, lorryAtHome), [def.zone, lorryAtHome])
+  const lorry = lorryParked(step)
+  const command = BRIGGS_STEPS.includes(step)
+  const colliders = useMemo(() => collidersFor(def.zone, lorry, command), [def.zone, lorry, command])
   const outside = def.outside ?? 0
   const stuck = useRef(0)
 
@@ -72,7 +111,7 @@ function Player() {
         const dx = rt.target.x - rt.pos.x
         const dz = rt.target.z - rt.pos.z
         const d = Math.hypot(dx, dz)
-        if (d < 0.15) rt.target = null
+        if (d < 0.08) rt.target = null
         else {
           vx = dx / d
           vz = dz / d
@@ -82,39 +121,56 @@ function Player() {
 
     const moving = vx !== 0 || vz !== 0
     const shoved = rt.push.lengthSq() > 0.01
+    const pace = PLAYER_SPEED * (step === 'v_curfew' && rt.keys.has('shift') ? SPRINT_FACTOR : 1)
     if (moving || shoved) {
       const ox = rt.pos.x
       const oz = rt.pos.z
-      rt.pos.x += (vx * SPEED + rt.push.x) * dt
-      rt.pos.z += (vz * SPEED + rt.push.z) * dt
-      for (const c of colliders.circles) {
-        const dx = rt.pos.x - c.x
-        const dz = rt.pos.z - c.z
-        const d = Math.hypot(dx, dz)
-        const min = c.r + 0.3
-        if (d < min && d > 1e-4) {
-          rt.pos.x = c.x + (dx / d) * min
-          rt.pos.z = c.z + (dz / d) * min
+      let mx = (vx * pace + rt.push.x) * dt
+      let mz = (vz * pace + rt.push.z) * dt
+      if (rt.target && moving) {
+        // never run past the spot that was tapped
+        const left = Math.hypot(rt.target.x - ox, rt.target.z - oz)
+        const want = Math.hypot(mx, mz)
+        if (want > left) {
+          mx *= left / want
+          mz *= left / want
         }
       }
-      for (const r of colliders.rects) {
-        const pad = 0.3
-        if (rt.pos.x > r.x0 - pad && rt.pos.x < r.x1 + pad && rt.pos.z > r.z0 - pad && rt.pos.z < r.z1 + pad) {
-          // push out through whichever side is nearest
-          const left = rt.pos.x - (r.x0 - pad)
-          const right = r.x1 + pad - rt.pos.x
-          const top = rt.pos.z - (r.z0 - pad)
-          const bottom = r.z1 + pad - rt.pos.z
-          const m = Math.min(left, right, top, bottom)
-          if (m === left) rt.pos.x = r.x0 - pad
-          else if (m === right) rt.pos.x = r.x1 + pad
-          else if (m === top) rt.pos.z = r.z0 - pad
-          else rt.pos.z = r.z1 + pad
+      // Move in short steps, checking walls after each: at this pace one frame can cover most of a metre.
+      const steps = Math.max(1, Math.ceil(Math.hypot(mx, mz) / MOVE_STEP))
+      for (let i = 0; i < steps; i++) {
+        const px = rt.pos.x
+        rt.pos.x += mx / steps
+        rt.pos.z += mz / steps
+        for (const c of colliders.circles) {
+          const dx = rt.pos.x - c.x
+          const dz = rt.pos.z - c.z
+          const d = Math.hypot(dx, dz)
+          const min = c.r + 0.3
+          if (d < min && d > 1e-4) {
+            rt.pos.x = c.x + (dx / d) * min
+            rt.pos.z = c.z + (dz / d) * min
+          }
         }
+        for (const r of colliders.rects) {
+          const pad = 0.3
+          if (rt.pos.x > r.x0 - pad && rt.pos.x < r.x1 + pad && rt.pos.z > r.z0 - pad && rt.pos.z < r.z1 + pad) {
+            // push out through whichever side is nearest
+            const left = rt.pos.x - (r.x0 - pad)
+            const right = r.x1 + pad - rt.pos.x
+            const top = rt.pos.z - (r.z0 - pad)
+            const bottom = r.z1 + pad - rt.pos.z
+            const m = Math.min(left, right, top, bottom)
+            if (m === left) rt.pos.x = r.x0 - pad
+            else if (m === right) rt.pos.x = r.x1 + pad
+            else if (m === top) rt.pos.z = r.z0 - pad
+            else rt.pos.z = r.z1 + pad
+          }
+        }
+        confine(def.zone, rt.pos, outside, px)
       }
-      confine(def.zone, rt.pos, outside, ox)
       // Walking into a wall towards a tapped spot: give up instead of jogging on the spot.
-      if (rt.target && Math.hypot(rt.pos.x - ox, rt.pos.z - oz) < SPEED * dt * 0.3) {
+      if (rt.target && Math.hypot(rt.pos.x - ox, rt.pos.z - oz) < pace * dt * 0.3) {
         stuck.current += dt
         if (stuck.current > 0.4) {
           rt.target = null
@@ -123,12 +179,12 @@ function Player() {
       } else stuck.current = 0
       if (moving) {
         rt.facing = Math.atan2(vx, vz)
-        gait.current.phase += dt * SPEED * 2.1
+        gait.current.phase += dt * Math.min(MAX_CADENCE, pace * STRIDE)
       }
     }
     rt.push.multiplyScalar(Math.exp(-dt * 7))
     rt.moving = moving
-    gait.current.amp += ((moving && rt.y === 0 ? 1 : 0) - gait.current.amp) * Math.min(1, dt * 9)
+    gait.current.amp += ((moving && rt.y === 0 ? RUN_SWING : 0) - gait.current.amp) * Math.min(1, dt * 9)
 
     // jumping
     if (rt.y > 0 || rt.vy > 0) {
@@ -157,19 +213,18 @@ function Player() {
 function CameraRig() {
   const eye = useRef(new Vector3())
   const want = useMemo(() => new Vector3(), [])
+  const aim = useMemo(() => new Vector3(), [])
   const started = useRef(false)
   const zone = useGame((s) => stepDef(s.step).zone)
-  const blockers = useMemo(() => collidersFor(zone, false).rects, [zone])
+  // the parked lorry is tall enough to swallow the camera, so it counts as a building while it is there
+  const lorry = useGame((s) => lorryParked(s.step))
+  const blockers = useMemo(() => collidersFor(zone, lorry).rects, [zone, lorry])
 
   useFrame(({ camera, size, clock }, rawDt) => {
     const dt = Math.min(rawDt, 0.05)
     const portrait = size.width < size.height
     const cam = camera as PerspectiveCamera
-    const fov = portrait ? 64 : 50
-    if (cam.fov !== fov) {
-      cam.fov = fov
-      cam.updateProjectionMatrix()
-    }
+    let fov = portrait ? 64 : 50
 
     // swing back behind the player while they walk, unless they just looked around themselves
     if (rt.moving && performance.now() - rt.lastLook > 1400) {
@@ -218,7 +273,21 @@ function CameraRig() {
       camera.position.y += Math.cos(t * 1.3) * rt.shake * 0.1
       rt.shake *= Math.exp(-dt * 5)
     }
-    camera.lookAt(tx + fx * 2, ty + 0.15, tz + fz * 2)
+    aim.set(tx + fx * 2, ty + 0.15, tz + fz * 2)
+
+    // a cut-scene takes the camera over, gliding in from this view and back out to it
+    const shot = cinematicPose()
+    if (shot) {
+      camera.position.lerp(shot.pos, shot.weight)
+      aim.lerp(shot.look, shot.weight)
+      // an upright phone sees a narrow slice, so its shots are opened out
+      fov += (Math.min(72, shot.fov * (portrait ? 1.5 : 1)) - fov) * shot.weight
+    }
+    if (Math.abs(cam.fov - fov) > 0.01) {
+      cam.fov = fov
+      cam.updateProjectionMatrix()
+    }
+    camera.lookAt(aim)
   })
   return null
 }
@@ -235,12 +304,11 @@ function escortSpot(sideways: number): readonly [number, number] {
 
 function HomeScene() {
   const step = useGame((s) => s.step)
-  const inventory = useGame((s) => s.inventory)
   const latex = useGame((s) => s.latex)
   const night = step === 'p_night'
   const raid = step.startsWith('r_')
   const march = step === 'r_march'
-  const morning = step === 'p_morning' || step === 'p_end'
+  const morning = step === 'p_morning'
   const papaAt = raid ? POS.papaRaid : morning ? POS.papaHome : POS.papaEstate
   const who = useGame((s) => s.character)
   const family = CAST[who]
@@ -302,8 +370,7 @@ function HomeScene() {
         </>
       )}
 
-      {step === 'r_pack' &&
-        ITEMS.filter((i) => !inventory.includes(i.id)).map((i) => <ItemModel key={i.id} id={`item:${i.id}`} shape={i.id} x={i.x} z={i.z} />)}
+      {step === 'r_pack' && <ItemModel id="luggage" shape="bundle" x={POS.luggage[0]} z={POS.luggage[1]} />}
     </>
   )
 }
@@ -377,6 +444,14 @@ const BYSTANDERS: { at: [number, number]; rot: number; look: Look }[] = [
   { at: [153.5, 27.6], rot: -2.2, look: { shirt: '#c9b27a', pants: '#5a4638', shorts: true } },
 ]
 
+const aimBriggs = () => cineAim('briggs')
+/** While the officer reports to him in the cut-scene, Briggs plays his model's "Listen" animation. */
+const poseBriggs = () => {
+  const t = cineTime('briggs')
+  return t >= 5 && t < 9.1 ? 'Listen' : null
+}
+const aimAide = () => cineAim('aide')
+
 function VillageScene() {
   const step = useGame((s) => s.step)
   const side = useGame((s) => s.side)
@@ -386,6 +461,9 @@ function VillageScene() {
   const y1950 = def.year === '1950'
   const older = def.year === '1960'
   const atGate = step === 'v_gate' || step === 'v_friends'
+  // on arrival the father is still by the lorry, where he speaks to the player
+  const papaByGate = atGate || step === 'v_arrive' || step === 'v_post' || step === 'v_briggs'
+  const cine = useGame((s) => s.cine)
 
   const who = useGame((s) => s.character)
   const family = CAST[who]
@@ -398,17 +476,17 @@ function VillageScene() {
 
   return (
     <>
-      <Village night={night} year={def.year} gateOpen={(def.outside ?? 0) > 0} sign={family.gateSign} />
+      <Village night={night} lit={night || def.mood === 'dusk'} year={def.year} gateOpen={(def.outside ?? 0) > 0} sign={family.gateSign} />
       {y1950 && <Truck x={PLACES.lorry.x} z={PLACES.lorry.z} />}
 
       {/* the family */}
       {step === 'v_curfew' ? (
-        <Walker from={[VPOS.curfewStart[0] - 1.5, VPOS.curfewStart[1] + 1]} goal={() => [rt.pos.x - 1.2, rt.pos.z + 1.1]} speed={4.9} {...papa} />
+        <Walker from={[VPOS.curfewStart[0] - 1.5, VPOS.curfewStart[1] + 1]} goal={() => [rt.pos.x - 1.2, rt.pos.z + 1.1]} speed={(PLAYER_SPEED * SPRINT_FACTOR + 0.4) / MOVE_SPEED_MULTIPLIER} {...papa} />
       ) : (
         <Person
           id={atGate ? undefined : 'papa'}
-          at={atGate ? VPOS.papaGate : night ? [VPOS.leaflet[0] + 1.6, VPOS.leaflet[1] + 1] : VPOS.papaHome}
-          rot={atGate ? -1.2 : 2.6}
+          at={papaByGate ? VPOS.papaGate : night ? [VPOS.leaflet[0] + 1.6, VPOS.leaflet[1] + 1] : VPOS.papaHome}
+          rot={papaByGate ? -1.2 : 2.6}
           {...papa}
         />
       )}
@@ -418,7 +496,7 @@ function VillageScene() {
       {/* the people who run the place */}
       {y1950 && (
         <>
-          <Person id="sergeant" at={VPOS.sergeant} rot={0} shirt="#b9a87c" pants="#a8966c" skin="#b9855a" hat="cap" hatColor="#2c3a52" />
+          <Person id="sergeant" at={VPOS.sergeant} rot={0} model="constable" shirt="#b9a87c" pants="#a8966c" skin="#b9855a" hat="cap" hatColor="#2c3a52" />
           <Person id="guard" at={VPOS.guard} rot={-1.4} {...SOLDIER} />
           <Person at={[101.8, 5.2]} rot={1.6} {...SOLDIER} skin="#d9b08a" />
         </>
@@ -438,7 +516,25 @@ function VillageScene() {
           hair={older ? '#8a8a88' : '#1f1812'}
         />
       )}
+      {BRIGGS_STEPS.includes(step) && (
+        <>
+          <MapTable {...PLACES.command} />
+          <Person id="briggs" at={VPOS.briggs} rot={0} aim={aimBriggs} pose={poseBriggs} {...BRIGGS} />
+          <Person at={VPOS.aide} rot={-2.05} aim={aimAide} {...AIDE} />
+          <pointLight
+            position={[VPOS.briggs[0] + 0.9, 2.5, VPOS.briggs[1] + 2.4]}
+            color="#ffe2b4"
+            intensity={cine === 'briggs' ? 15 : 6}
+            distance={9}
+            decay={1.6}
+          />
+        </>
+      )}
+      {(night || def.mood === 'dusk' || cine === 'chop') && (
+        <pointLight position={[VPOS.clerk[0] + 0.5, 1.95, VPOS.clerk[1] + 1.25]} color="#ffd9a0" intensity={cine === 'chop' ? 14 : 8} distance={9} decay={1.6} />
+      )}
       <Person id="clerk" at={VPOS.clerk} rot={0} shirt="#e3ddcc" pants="#4a4a52" skin="#c9966a" longSleeves />
+      <RationStamp x={RATION_CARD[0]} y={RATION_CARD[1]} z={RATION_CARD[2]} stamped={y1950 && stepIndex(step) > stepIndex('v_ration')} due={step === 'v_ration'} />
       <Person id="wong" at={VPOS.wong} rot={Math.PI} shirt="#d8d2c0" pants="#3a3a44" hair={older ? '#8a8a88' : '#2a221c'} />
       <Person id="cikgu" at={VPOS.cikgu} rot={-2.4} shirt="#f0ece0" pants="#30384a" longSleeves bun />
 
@@ -493,10 +589,11 @@ function VillageScene() {
 function Markers() {
   const step = useGame((s) => s.step)
   const latex = useGame((s) => s.latex)
-  const inventory = useGame((s) => s.inventory)
   const side = useGame((s) => s.side)
   const bundles = useGame((s) => s.bundles)
-  const list = useMemo(() => buildInteractables(useGame.getState()), [step, latex, inventory, side, bundles])
+  const list = useMemo(() => buildInteractables(useGame.getState()), [step, latex, side, bundles])
+  const cine = useGame((s) => s.cine)
+  if (cine) return null
   return (
     <>
       {list
@@ -595,10 +692,21 @@ function World() {
 
 export default function IslandScreen() {
   useEffect(() => {
-    const MOVE = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']
+    const MOVE = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift']
+    // keys typed into a text box (the AI helper's question field) belong to the text box
+    const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement
     const down = (e: KeyboardEvent) => {
+      if (typing(e)) return
       const k = e.key.toLowerCase()
       const s = useGame.getState()
+      if (s.cine) {
+        // Space or Esc skips a cut-scene
+        if ((k === ' ' || k === 'escape') && !e.repeat) {
+          e.preventDefault()
+          skipCinematic()
+        }
+        if (!MOVE.includes(k)) return
+      }
       if (MOVE.includes(k)) {
         rt.keys.add(k)
         if (k.startsWith('arrow')) e.preventDefault()
@@ -608,6 +716,16 @@ export default function IslandScreen() {
       if (s.dialogue && ['1', '2', '3'].includes(k)) {
         const d = s.dialogue
         if (d.index === d.def.lines.length - 1 && d.def.choices) s.choose(Number(k) - 1)
+        return
+      }
+      if (k === 'escape') {
+        if (s.journalOpen) s.setJournal(false)
+        else if (s.shopOpen) s.setShop(false)
+        return
+      }
+      if (k === 'c' && !s.dialogue && !s.cardQueue.length && !s.shopOpen && !s.fade && !stepDef(s.step).overlay) {
+        // C opens and closes the Characters archive
+        s.setJournal(!(s.journalOpen && s.journalTab === 'figures'), 'figures')
         return
       }
       if (k !== 'e' && k !== ' ' && k !== 'enter') return
@@ -629,6 +747,7 @@ export default function IslandScreen() {
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', clear)
       clear()
+      stopCinematic()
     }
   }, [])
 

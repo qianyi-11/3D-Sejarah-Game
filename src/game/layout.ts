@@ -39,26 +39,6 @@ for (const x of [13.5, 18, 22.5, 27]) {
 }
 export const LATEX_TREES = ESTATE.filter((t) => t.latex)
 
-export interface ItemDef {
-  id: string
-  icon: string
-  x: number
-  z: number
-}
-/** The things the family can pack when the soldiers come. */
-export const ITEMS: ItemDef[] = [
-  { id: 'rice', icon: '🍚', x: 3.9, z: -0.2 },
-  { id: 'pot', icon: '🍲', x: -3.9, z: -0.6 },
-  { id: 'photo', icon: '🖼️', x: -0.8, z: 1.4 },
-  { id: 'clothes', icon: '👕', x: 5.2, z: -4.2 },
-  { id: 'knife', icon: '🔪', x: 7.4, z: 2.2 },
-  { id: 'chickens', icon: '🐔', x: -5.6, z: -5.2 },
-  { id: 'books', icon: '📚', x: 3.4, z: 3.4 },
-  { id: 'tabung', icon: '💰', x: -4.4, z: 2 },
-  { id: 'blanket', icon: '🛏️', x: 5.8, z: 0.8 },
-  { id: 'doll', icon: '🧸', x: -2.4, z: 4.2 },
-]
-
 export const POS = {
   start: [1, 3] as const,
   papaEstate: [11, 0.5] as const,
@@ -70,6 +50,8 @@ export const POS = {
   stranger2: [-7.3, 0.5] as const,
   ali: [-3, 11.4] as const,
   officer: [0.2, 5.2] as const,
+  /** The family's one bundle of belongings, waiting in the yard. */
+  luggage: [2.4, 3.6] as const,
   /** Behind the lorry's tailgate, where the family climbs in. */
   board: [5.2, 12.5] as const,
 }
@@ -125,7 +107,9 @@ export const PLACES = {
   shop: { x: 143, z: 17.6, w: 5.4, d: 4 },
   school: { x: 160, z: 33, w: 8, d: 4.6 },
   well: { x: 132.4, z: 13.6 },
-  lorry: { x: 107, z: 13.6 },
+  lorry: { x: 108.5, z: 12.6 },
+  /** The map table set up beside the police post on the day the families arrive. */
+  command: { x: 114.5, z: 5.7, w: 1.7, d: 1 },
   towers: [
     [103.2, -1.5],
     [166.5, 38.5],
@@ -136,10 +120,17 @@ export const VPOS = {
   arrive: [104.5, 10.4, 1.45] as const, // x, z, facing east into the village
   home: doorOf(FAMILY_HOUSE),
   nenekDoor: doorOf(NENEK_HOUSE),
-  papaHome: [117.4, 14.2] as const,
+  papaHome: [116.2, 13.7] as const,
   mamaHome: [120.6, 14.6] as const,
   meiHome: [121.8, 13.6] as const,
   sergeant: [110.4, 4.95] as const,
+  /** Sir Harold Briggs, behind the map table, and the officer reporting to him. */
+  briggs: [114.4, 4.7] as const,
+  aide: [115.95, 5.5] as const,
+  /** Walking in here, in front of the police post, starts the scene that introduces Briggs. */
+  postSpot: [112, 7.2] as const,
+  /** Where the player stands when that scene ends: x, z, facing Briggs. */
+  briggsMark: [111.2, 6.9, 2.17] as const,
   clerk: [128, 3.9] as const,
   wong: [142.2, 16.5] as const,
   cikgu: [157.5, 29.6] as const,
@@ -156,12 +147,50 @@ export const VPOS = {
   child: [97, 9] as const,
 }
 
+/** The ration card lying on the ration centre's counter: x, y (the card's top face), z. */
+export const RATION_CARD = [PLACES.stall.x + 0.12, 1.071, PLACES.stall.z + PLACES.stall.d / 2 - 0.08] as const
+/** When, in seconds into the stamp shot, the stamp meets the card. */
+export const STAMP_LANDS = 1.3
+
+/** Set dressing in the village that the player cannot walk through: x, z (and facing where it matters). */
+export const SPOTS = {
+  booth: [102.2, 14.6] as const,
+  sandbags: [101.9, 5] as const,
+  gateNotice: [105.4, 3.8] as const,
+  rationNotice: [132.4, 6.2] as const,
+  villageNotice: [133.4, 16.8] as const,
+  rationCrates: [124.3, 3.4] as const,
+  rationBarrels: [131.6, 3] as const,
+  shopCrates: [146.5, 17] as const,
+  shopBarrels: [139.6, 17.4] as const,
+  awningPosts: [
+    [125.4, 6.3],
+    [130.6, 6.3],
+  ] as [number, number][],
+  /** x, z, facing */
+  benches: [
+    [123.6, 6.8, Math.PI / 2],
+    [130.4, 16.3, 0],
+    [140.3, 13.8, 0],
+    [158.2, 7.4, 0],
+  ] as [number, number, number][],
+  lamps: [
+    [101.2, 16.6],
+    [116, 7.2],
+    [133, 7.2],
+    [147.5, 7.2],
+    [161.5, 7.2],
+    [124.5, 12.9],
+    [156.5, 12.9],
+  ] as [number, number][],
+}
+
 /** Nenek Lim's bundles, dropped where the lorry unloaded. */
 export const BUNDLES: { id: string; x: number; z: number }[] = [
   { id: 'b1', x: 103.2, z: 13.4 },
   { id: 'b2', x: 105.8, z: 16.6 },
-  { id: 'b3', x: 109.6, z: 15.9 },
-  { id: 'b4', x: 107.8, z: 17.6 },
+  { id: 'b3', x: 106.5, z: 14.9 },
+  { id: 'b4', x: 104.2, z: 18.2 },
 ]
 
 /* ---------- collision ---------- */
@@ -176,16 +205,39 @@ const VILLAGE_RECTS: Rect[] = [
   box(PLACES.stall.x, PLACES.stall.z, PLACES.stall.w + 0.2, PLACES.stall.d + 0.2),
   box(PLACES.shop.x, PLACES.shop.z, PLACES.shop.w + 0.2, PLACES.shop.d + 0.2),
   box(PLACES.school.x, PLACES.school.z, PLACES.school.w + 0.3, PLACES.school.d + 0.3),
-  box(PLACES.lorry.x + 0.6, PLACES.lorry.z, 7.4, 2.6),
 ]
+const VILLAGE_LORRY = box(PLACES.lorry.x + 0.6, PLACES.lorry.z, 7.4, 2.6)
+const VILLAGE_COMMAND = box(PLACES.command.x, PLACES.command.z, PLACES.command.w + 0.1, PLACES.command.d + 0.1)
+const at = (p: readonly number[], r: number): Circle => ({ x: p[0], z: p[1], r })
 const VILLAGE_CIRCLES: Circle[] = [
   { x: PLACES.well.x, z: PLACES.well.z, r: 0.75 },
   ...PLACES.towers.map(([x, z]) => ({ x, z, r: 1.3 })),
+  at(SPOTS.booth, 1),
+  at(SPOTS.sandbags, 1.6),
+  at(SPOTS.gateNotice, 0.45),
+  at(SPOTS.rationNotice, 0.45),
+  at(SPOTS.villageNotice, 0.45),
+  at(SPOTS.rationCrates, 0.8),
+  at(SPOTS.rationBarrels, 0.65),
+  at(SPOTS.shopCrates, 0.8),
+  at(SPOTS.shopBarrels, 0.65),
+  ...SPOTS.awningPosts.map((p) => at(p, 0.12)),
+  ...SPOTS.benches.map((p) => at(p, 0.55)),
+  ...SPOTS.lamps.map((p) => at(p, 0.12)),
 ]
 
-export function collidersFor(zone: Zone, lorryAtHome: boolean): { rects: Rect[]; circles: Circle[] } {
-  if (zone === 'village') return { rects: VILLAGE_RECTS, circles: VILLAGE_CIRCLES }
-  return { rects: lorryAtHome ? [...HOME_RECTS, TRUCK_RECT] : HOME_RECTS, circles: HOME_CIRCLES }
+/**
+ * `lorry` says whether an army lorry is parked in this scene, and `command` whether the map table
+ * stands by the police post; each is solid only while it is there.
+ */
+export function collidersFor(zone: Zone, lorry: boolean, command = false): { rects: Rect[]; circles: Circle[] } {
+  if (zone === 'village') {
+    const rects = [...VILLAGE_RECTS]
+    if (lorry) rects.push(VILLAGE_LORRY)
+    if (command) rects.push(VILLAGE_COMMAND)
+    return { rects, circles: VILLAGE_CIRCLES }
+  }
+  return { rects: lorry ? [...HOME_RECTS, TRUCK_RECT] : HOME_RECTS, circles: HOME_CIRCLES }
 }
 
 /**

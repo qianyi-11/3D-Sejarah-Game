@@ -1,9 +1,9 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { Color, Vector3, type Group } from 'three'
-import { CHARACTERS, useGame, type Character } from '../state/store'
-import { CAST } from './cast'
+import { useGame } from '../state/store'
 import { useT } from '../i18n'
+import { AiButton } from '../ui/AiHelper'
 import LangToggle from '../ui/LangToggle'
 
 type IslandId = 'briggs' | 'jepun' | 'merdeka'
@@ -279,33 +279,17 @@ function HubScene({ refs, onPlay }: { refs: MutableRefObject<(HTMLDivElement | n
   )
 }
 
-/** Three children to play as. Each sees the same Emergency from a different home. */
-function CharacterPicker({ onPick, onCancel }: { onPick: (c: Character) => void; onCancel: () => void }) {
+/** Starting again throws away the run in progress, so it asks first. */
+function RestartPrompt({ onYes, onCancel }: { onYes: () => void; onCancel: () => void }) {
   const t = useT()
-  const completed = useGame((s) => s.completed)
   return (
     <div className="backdrop" onClick={onCancel}>
-      <div className="card picker" onClick={(e) => e.stopPropagation()}>
-        <h2>{t('pick.title')}</h2>
-        <p className="hint">{t('pick.sub')}</p>
-        <div className="kids">
-          {CHARACTERS.map((c) => {
-            const look = CAST[c].player.work
-            return (
-              <button key={c} className="kid" onClick={() => onPick(c)}>
-                <span className="portrait" aria-hidden>
-                  {look.hat === 'songkok' && <i className="hat" />}
-                  <i className="head" style={{ background: look.skin }} />
-                  <i className="body" style={{ background: look.shirt }} />
-                </span>
-                <strong>{t(`char.${c}.name`)}</strong>
-                <span className="who">{t(`char.${c}.who`)}</span>
-                <span className="see">{t(`char.${c}.see`)}</span>
-                {completed.includes(c) && <em>✓ {t('pick.done')}</em>}
-              </button>
-            )
-          })}
-        </div>
+      <div className="card" onClick={(e) => e.stopPropagation()}>
+        <h2>{t('hub.restart')}</h2>
+        <p>{t('hub.restart.ask')}</p>
+        <button className="btn" onClick={onYes}>
+          {t('hub.restart.yes')}
+        </button>
         <button className="btn ghost small" onClick={onCancel}>
           {t('pick.cancel')}
         </button>
@@ -323,11 +307,11 @@ export default function Hub() {
   const enterIsland = useGame((s) => s.enterIsland)
 
   const [ready, setReady] = useState(false)
-  const [picking, setPicking] = useState(false)
+  const [asking, setAsking] = useState(false)
 
-  // a story that is under way can be continued; otherwise the player first chooses who to be
+  // a story that is under way is continued; otherwise it begins from the start
   const midway = checkpoint !== 'p_intro' && !finished
-  const play = () => (midway ? fadeTo(() => enterIsland()) : setPicking(true))
+  const play = () => fadeTo(() => enterIsland(!midway))
   const mainLabel = finished ? 'hub.replay' : midway ? 'hub.continue' : 'hub.play'
 
   return (
@@ -341,6 +325,7 @@ export default function Hub() {
           <p>{t('app.tagline')}</p>
         </header>
         <div className="topright">
+          <AiButton />
           <LangToggle />
         </div>
         {ISLANDS.map((isl, i) => (
@@ -361,7 +346,7 @@ export default function Hub() {
                   ▶ {t(mainLabel)}
                 </button>
                 {midway && (
-                  <button className="link" onClick={() => setPicking(true)}>
+                  <button className="link" onClick={() => setAsking(true)}>
                     {t('hub.restart')}
                   </button>
                 )}
@@ -371,12 +356,12 @@ export default function Hub() {
         ))}
         {!ready && <div className="loading">{t('ui.loading')}</div>}
         <footer className="hub-foot">{t('hub.source')}</footer>
-        {picking && (
-          <CharacterPicker
-            onCancel={() => setPicking(false)}
-            onPick={(c) => {
-              setPicking(false)
-              fadeTo(() => enterIsland(c))
+        {asking && (
+          <RestartPrompt
+            onCancel={() => setAsking(false)}
+            onYes={() => {
+              setAsking(false)
+              fadeTo(() => enterIsland(true))
             }}
           />
         )}

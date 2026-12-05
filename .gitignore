@@ -1,0 +1,18 @@
+# installed packages: restored with `npm install`
+node_modules/
+
+# production build output: recreated with `npm run build`
+dist/
+
+# local environment files and secrets
+.env
+.env.*
+!.env.example
+
+# personal Claude settings (the shared launch.json stays tracked)
+.claude/settings.local.json
+
+# logs and editor/OS clutter
+*.log
+.DS_Store
+Thumbs.db
