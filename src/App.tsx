@@ -8,7 +8,7 @@ export default function App() {
   const lang = useGame((s) => s.lang)
   const fade = useGame((s) => s.fade)
   useEffect(() => {
-    document.documentElement.lang = lang
+    document.documentElement.lang = lang === 'zh' ? 'zh-Hans' : lang
   }, [lang])
   return (
     <>

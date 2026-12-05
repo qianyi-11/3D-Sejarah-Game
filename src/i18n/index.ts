@@ -1,9 +1,10 @@
 import { useCallback } from 'react'
 import ms from './ms.json'
 import en from './en.json'
+import zh from './zh.json'
 import { useGame, type Character, type Lang } from '../state/store'
 
-const dict: Record<Lang, Record<string, string>> = { ms, en }
+const dict: Record<Lang, Record<string, string>> = { ms, en, zh }
 
 export type Vars = Record<string, string | number>
 

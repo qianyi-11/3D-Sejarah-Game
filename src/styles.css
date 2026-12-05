@@ -22,7 +22,7 @@ body,
 }
 
 body {
-  font-family: ui-rounded, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: ui-rounded, 'Segoe UI', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
   color: var(--ink);
   background: #bfe6f5;
   overflow: hidden;
@@ -57,6 +57,7 @@ p {
 
 .btn,
 .lang,
+.lang-cycle,
 .link,
 .dialogue,
 .backdrop,
@@ -1118,5 +1119,37 @@ kbd {
   .kid .portrait {
     grid-row: 1 / span 4;
     margin: 0;
+  }
+}
+
+/* ---------- three languages: a row of buttons, or one cycling button on phones ---------- */
+
+.lang-cycle {
+  display: none;
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: #fff;
+  background: var(--green);
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 11px;
+  box-shadow: 0 4px 0 #2c6a33;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lang-cycle:focus-visible {
+  outline: 3px solid #2f6fb0;
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .lang {
+    display: none;
+  }
+
+  .lang-cycle {
+    display: inline-block;
   }
 }
