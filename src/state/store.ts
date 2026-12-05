@@ -3,7 +3,8 @@ import { placePlayer } from '../game/runtime'
 import { POS, VPOS, type Zone } from '../game/layout'
 import type { Vars } from '../i18n'
 
-export type Lang = 'ms' | 'en'
+export const LANGS = ['ms', 'en', 'zh'] as const
+export type Lang = (typeof LANGS)[number]
 export type Screen = 'hub' | 'island'
 export type Mood = 'day' | 'morning' | 'dusk' | 'night' | 'dawn'
 /** The three children whose eyes the Emergency can be seen through. */
@@ -198,7 +199,7 @@ export const useGame = create<GameState>((set, get) => {
   }
 
   return {
-    lang: saved.lang === 'en' ? 'en' : 'ms',
+    lang: LANGS.includes(saved.lang as Lang) ? (saved.lang as Lang) : 'ms',
     character: CHARACTERS.includes(saved.character as Character) ? (saved.character as Character) : 'seng',
     completed: Array.isArray(saved.completed) ? saved.completed.filter((c) => CHARACTERS.includes(c)) : [],
     screen: 'hub',
