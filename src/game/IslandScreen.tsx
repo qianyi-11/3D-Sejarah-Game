@@ -1,0 +1,687 @@
+import { Canvas, useFrame } from '@react-three/fiber'
+import { useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import { DoubleSide, Object3D, Vector3, type Group, type InstancedMesh, type PerspectiveCamera } from 'three'
+import { CHARACTERS, isBlocked, stepDef, useGame } from '../state/store'
+import { CAST } from './cast'
+import Hud from '../ui/Hud'
+import { Atmosphere, Forest, Grass, Terrain, TropicalPlants } from './Environment'
+import {
+  BUNDLES,
+  collidersFor,
+  confine,
+  ESTATE,
+  HOUSE,
+  ITEMS,
+  PLACES,
+  POS,
+  RAID_SOLDIERS,
+  ROAD_Z,
+  TRUCK,
+  VPOS,
+} from './layout'
+import { Bicycle, Figure, House, ItemModel, LogFence, Marker, Person, TappingCup, Truck, VegetablePatch, Walker, type Gait, type Look } from './models'
+import { LOW_QUALITY, rt, tap, ui } from './runtime'
+import { buildInteractables, marchPush, triggerNearby, type Interactable } from './story'
+import { Village } from './village'
+
+/** Jogging pace in metres per second. */
+const SPEED = 4.6
+const JUMP = 4.4
+const GRAVITY = 13
+
+/** The player grows up as the years pass. */
+const sizeIn = (year: string) => (year === '1960' ? 1 : year === '1955' ? 0.92 : 0.82)
+
+const SOLDIER: Look = { shirt: '#5f6b45', pants: '#566240', skin: '#c9966a', hat: 'bush', hatColor: '#4f5a3a', longSleeves: true, rifle: true, shoes: '#1e1b17' }
+
+/* ---------- the player ---------- */
+
+function Player() {
+  const outer = useRef<Group>(null!)
+  const gait = useRef<Gait>({ phase: 0, amp: 0 })
+  const step = useGame((s) => s.step)
+  const outfit = useGame((s) => s.outfit)
+  const who = useGame((s) => s.character)
+  const def = stepDef(step)
+  const lorryAtHome = step.startsWith('r_')
+  const colliders = useMemo(() => collidersFor(def.zone, lorryAtHome), [def.zone, lorryAtHome])
+  const outside = def.outside ?? 0
+  const stuck = useRef(0)
+
+  useFrame((_, rawDt) => {
+    const dt = Math.min(rawDt, 0.05)
+    const blocked = isBlocked(useGame.getState())
+    let vx = 0
+    let vz = 0
+    if (!blocked) {
+      const k = rt.keys
+      const fwd = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0)
+      const side = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0)
+      if (fwd || side) {
+        // keys move relative to where the camera is looking
+        const fx = Math.sin(rt.camYaw)
+        const fz = Math.cos(rt.camYaw)
+        vx = fx * fwd - fz * side
+        vz = fz * fwd + fx * side
+        const n = Math.hypot(vx, vz)
+        vx /= n
+        vz /= n
+        rt.target = null
+        rt.pending = null
+      } else if (rt.target) {
+        const dx = rt.target.x - rt.pos.x
+        const dz = rt.target.z - rt.pos.z
+        const d = Math.hypot(dx, dz)
+        if (d < 0.15) rt.target = null
+        else {
+          vx = dx / d
+          vz = dz / d
+        }
+      }
+    }
+
+    const moving = vx !== 0 || vz !== 0
+    const shoved = rt.push.lengthSq() > 0.01
+    if (moving || shoved) {
+      const ox = rt.pos.x
+      const oz = rt.pos.z
+      rt.pos.x += (vx * SPEED + rt.push.x) * dt
+      rt.pos.z += (vz * SPEED + rt.push.z) * dt
+      for (const c of colliders.circles) {
+        const dx = rt.pos.x - c.x
+        const dz = rt.pos.z - c.z
+        const d = Math.hypot(dx, dz)
+        const min = c.r + 0.3
+        if (d < min && d > 1e-4) {
+          rt.pos.x = c.x + (dx / d) * min
+          rt.pos.z = c.z + (dz / d) * min
+        }
+      }
+      for (const r of colliders.rects) {
+        const pad = 0.3
+        if (rt.pos.x > r.x0 - pad && rt.pos.x < r.x1 + pad && rt.pos.z > r.z0 - pad && rt.pos.z < r.z1 + pad) {
+          // push out through whichever side is nearest
+          const left = rt.pos.x - (r.x0 - pad)
+          const right = r.x1 + pad - rt.pos.x
+          const top = rt.pos.z - (r.z0 - pad)
+          const bottom = r.z1 + pad - rt.pos.z
+          const m = Math.min(left, right, top, bottom)
+          if (m === left) rt.pos.x = r.x0 - pad
+          else if (m === right) rt.pos.x = r.x1 + pad
+          else if (m === top) rt.pos.z = r.z0 - pad
+          else rt.pos.z = r.z1 + pad
+        }
+      }
+      confine(def.zone, rt.pos, outside, ox)
+      // Walking into a wall towards a tapped spot: give up instead of jogging on the spot.
+      if (rt.target && Math.hypot(rt.pos.x - ox, rt.pos.z - oz) < SPEED * dt * 0.3) {
+        stuck.current += dt
+        if (stuck.current > 0.4) {
+          rt.target = null
+          stuck.current = 0
+        }
+      } else stuck.current = 0
+      if (moving) {
+        rt.facing = Math.atan2(vx, vz)
+        gait.current.phase += dt * SPEED * 2.1
+      }
+    }
+    rt.push.multiplyScalar(Math.exp(-dt * 7))
+    rt.moving = moving
+    gait.current.amp += ((moving && rt.y === 0 ? 1 : 0) - gait.current.amp) * Math.min(1, dt * 9)
+
+    // jumping
+    if (rt.y > 0 || rt.vy > 0) {
+      rt.y += rt.vy * dt
+      rt.vy -= GRAVITY * dt
+      if (rt.y <= 0) {
+        rt.y = 0
+        rt.vy = 0
+      }
+    }
+
+    outer.current.position.set(rt.pos.x, rt.y, rt.pos.z)
+    let turn = rt.facing - outer.current.rotation.y
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn))
+    outer.current.rotation.y += turn * Math.min(1, dt * 11)
+  })
+
+  return (
+    <group ref={outer} scale={sizeIn(def.year)}>
+      <Figure look={CAST[who].player[outfit]} gait={gait} />
+    </group>
+  )
+}
+
+/** Third-person camera: behind and slightly to the right of the player. Drag to look around. */
+function CameraRig() {
+  const eye = useRef(new Vector3())
+  const want = useMemo(() => new Vector3(), [])
+  const started = useRef(false)
+  const zone = useGame((s) => stepDef(s.step).zone)
+  const blockers = useMemo(() => collidersFor(zone, false).rects, [zone])
+
+  useFrame(({ camera, size, clock }, rawDt) => {
+    const dt = Math.min(rawDt, 0.05)
+    const portrait = size.width < size.height
+    const cam = camera as PerspectiveCamera
+    const fov = portrait ? 64 : 50
+    if (cam.fov !== fov) {
+      cam.fov = fov
+      cam.updateProjectionMatrix()
+    }
+
+    // swing back behind the player while they walk, unless they just looked around themselves
+    if (rt.moving && performance.now() - rt.lastLook > 1400) {
+      let d = rt.facing - rt.camYaw
+      d = Math.atan2(Math.sin(d), Math.cos(d))
+      if (Math.abs(d) < 2.4) rt.camYaw += d * Math.min(1, dt * 1.8)
+    }
+
+    const fx = Math.sin(rt.camYaw)
+    const fz = Math.cos(rt.camYaw)
+    const cp = Math.cos(rt.camPitch)
+    const sp = Math.sin(rt.camPitch)
+    const tx = rt.pos.x - fz * 0.42
+    const ty = 1.3 + rt.y * 0.6
+    const tz = rt.pos.z + fx * 0.42
+
+    // pull the camera in rather than let it end up inside a building
+    let dist = portrait ? 5.2 : 4.2
+    for (let i = 0; i < 9; i++) {
+      const cx = tx - fx * cp * dist
+      const cz = tz - fz * cp * dist
+      const cy = ty + sp * dist
+      let inside = false
+      if (cy < 4.4) {
+        for (const r of blockers) {
+          if (cx > r.x0 - 0.2 && cx < r.x1 + 0.2 && cz > r.z0 - 0.2 && cz < r.z1 + 0.2) {
+            inside = true
+            break
+          }
+        }
+      }
+      if (!inside) break
+      dist *= 0.8
+    }
+    want.set(tx - fx * cp * dist, Math.max(0.3, ty + sp * dist), tz - fz * cp * dist)
+    if (!started.current || eye.current.distanceTo(want) > 12) {
+      eye.current.copy(want)
+      started.current = true
+    } else {
+      eye.current.lerp(want, 1 - Math.exp(-dt * 12))
+    }
+    camera.position.copy(eye.current)
+    if (rt.shake > 0.01) {
+      const t = clock.elapsedTime * 40
+      camera.position.x += Math.sin(t) * rt.shake * 0.12
+      camera.position.y += Math.cos(t * 1.3) * rt.shake * 0.1
+      rt.shake *= Math.exp(-dt * 5)
+    }
+    camera.lookAt(tx + fx * 2, ty + 0.15, tz + fz * 2)
+  })
+  return null
+}
+
+/* ---------- the old home at the jungle's edge ---------- */
+
+/** A point a little behind the player on the way to the lorry: where an escorting soldier walks. */
+function escortSpot(sideways: number): readonly [number, number] {
+  const dx = POS.board[0] - rt.pos.x
+  const dz = POS.board[1] - rt.pos.z
+  const d = Math.hypot(dx, dz) || 1
+  return [rt.pos.x - (dx / d) * 1.5 - (dz / d) * sideways, rt.pos.z - (dz / d) * 1.5 + (dx / d) * sideways]
+}
+
+function HomeScene() {
+  const step = useGame((s) => s.step)
+  const inventory = useGame((s) => s.inventory)
+  const latex = useGame((s) => s.latex)
+  const night = step === 'p_night'
+  const raid = step.startsWith('r_')
+  const march = step === 'r_march'
+  const morning = step === 'p_morning' || step === 'p_end'
+  const papaAt = raid ? POS.papaRaid : morning ? POS.papaHome : POS.papaEstate
+  const who = useGame((s) => s.character)
+  const family = CAST[who]
+  const papa = raid ? family.papa50 : family.papa48
+  const { mama, mei } = family
+  // only Ah Seng's family is taken by force, with soldiers walking behind them
+  const escorted = march && who === 'seng'
+
+  return (
+    <>
+      <House x={HOUSE.x} z={HOUSE.z} night={night || raid} />
+      {(night || raid) && <pointLight position={[0.6, 2.4, 0.2]} color="#ffb866" intensity={raid ? 10 : 26} distance={22} decay={1.6} />}
+      {ESTATE.map((t) => (
+        <TappingCup key={t.id} x={t.x} z={t.z} glow={t.latex && step === 'p_collect' && !latex.includes(t.id)} />
+      ))}
+      <VegetablePatch x={-7.5} z={4.5} />
+      <LogFence from={[-24, ROAD_Z + 2.6]} to={[26, ROAD_Z + 2.6]} />
+
+      {march ? (
+        <>
+          <Walker from={POS.papaRaid} goal={() => [POS.board[0] + 1.4, POS.board[1] - 1.6]} speed={2.6} {...papa} />
+          <Walker from={POS.mama} goal={() => [POS.board[0] - 0.2, POS.board[1] - 2]} speed={2.4} {...mama} />
+          <Walker from={POS.mei} goal={() => [POS.board[0] - 1.2, POS.board[1] - 1.4]} speed={2.4} scale={0.6} {...mei} />
+        </>
+      ) : (
+        <>
+          {!night && <Person id="papa" at={papaAt} rot={raid ? 0.3 : -0.6} {...papa} />}
+          <Person id="mama" at={POS.mama} rot={0.2} {...mama} />
+          {!night && <Person at={POS.mei} rot={0.5} scale={0.6} {...mei} />}
+        </>
+      )}
+
+      {night && (
+        <>
+          <Person id="strangers" at={POS.stranger1} rot={1.3} shirt="#4d5a3c" pants="#3b4532" hat="cap" hatColor="#3b4532" longSleeves rifle />
+          <Person id="strangers" at={POS.stranger2} rot={1.2} shirt="#56603e" pants="#3b4532" hat="cap" hatColor="#3b4532" longSleeves />
+        </>
+      )}
+
+      {morning && (
+        <>
+          <Person id="ali" at={POS.ali} rot={0.4} shirt="#7fa37a" pants="#6b4a30" skin="#b9855a" hat="songkok" hatColor="#17171c" longSleeves sarong />
+          <Bicycle x={POS.ali[0] - 1.3} z={POS.ali[1] + 0.5} />
+        </>
+      )}
+
+      {raid && (
+        <>
+          <Truck x={TRUCK.x} z={TRUCK.z} tapId="truck" tapAt={POS.board} lights />
+          <Truck x={-7.5} z={TRUCK.z + 0.2} lights />
+          <Person at={POS.officer} rot={3.1} shirt="#bfae82" pants="#a8966c" skin="#e9c7a8" hair="#7a5c34" hat="cap" hatColor="#6b5b3a" />
+          {RAID_SOLDIERS.map(([x, z, rot], i) =>
+            escorted && i >= 4 && i <= 5 ? (
+              <Walker key={i} from={[x, z]} goal={() => escortSpot(i === 4 ? 0.9 : -0.9)} speed={5.2} {...SOLDIER} />
+            ) : (
+              <Person key={i} at={[x, z]} rot={rot} {...SOLDIER} skin={i % 2 ? '#b9855a' : '#d9b08a'} />
+            ),
+          )}
+        </>
+      )}
+
+      {step === 'r_pack' &&
+        ITEMS.filter((i) => !inventory.includes(i.id)).map((i) => <ItemModel key={i.id} id={`item:${i.id}`} shape={i.id} x={i.x} z={i.z} />)}
+    </>
+  )
+}
+
+/** While the family is marched to the lorry, soldiers shove anyone who stops or turns back. */
+function MarchSystem() {
+  const best = useRef(Infinity)
+  const idle = useRef(0)
+  useFrame((_, dt) => {
+    const s = useGame.getState()
+    if (s.step !== 'r_march') {
+      best.current = Infinity
+      idle.current = 0
+      return
+    }
+    if (isBlocked(s)) return
+    const d = Math.hypot(POS.board[0] - rt.pos.x, POS.board[1] - rt.pos.z)
+    if (d < best.current - 0.15) {
+      best.current = d
+      idle.current = 0
+    } else {
+      idle.current += dt
+      if (idle.current > 2.2) {
+        marchPush()
+        idle.current = 0.7
+      }
+    }
+  })
+  return null
+}
+
+/* ---------- the New Village ---------- */
+
+/** Leaflets drifting down over the village at night. */
+function Leaflets() {
+  const ref = useRef<InstancedMesh>(null!)
+  const N = 46
+  const seeds = useMemo(() => Array.from({ length: N }, () => [Math.random(), Math.random(), Math.random(), Math.random()]), [])
+  const o = useMemo(() => new Object3D(), [])
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime
+    seeds.forEach(([a, b, c, d], i) => {
+      const fall = (t * (0.07 + c * 0.05) + d) % 1
+      const landed = i < 9
+      o.position.set(
+        VPOS.leaflet[0] - 9 + a * 18 + (landed ? 0 : Math.sin(t * 1.3 + i) * 0.7),
+        landed ? 0.03 : 16 * (1 - fall),
+        VPOS.leaflet[1] - 6 + b * 12 + (landed ? 0 : Math.cos(t * 1.1 + i * 2) * 0.7),
+      )
+      if (landed) o.rotation.set(-Math.PI / 2, 0, a * 6)
+      else o.rotation.set(t * (1 + c) + i, t * 0.7 + i, Math.sin(t * 2 + i))
+      o.updateMatrix()
+      ref.current.setMatrixAt(i, o.matrix)
+    })
+    ref.current.instanceMatrix.needsUpdate = true
+  })
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, N]} frustumCulled={false}>
+      <planeGeometry args={[0.2, 0.28]} />
+      <meshBasicMaterial color="#c5cad3" side={DoubleSide} />
+    </instancedMesh>
+  )
+}
+
+/** People who are simply part of village life. */
+const BYSTANDERS: { at: [number, number]; rot: number; look: Look }[] = [
+  { at: [131, 14.6], rot: 1.2, look: { shirt: '#8f9bb0', pants: '#2c2c34', bun: true, longSleeves: true } },
+  { at: [133.4, 15], rot: -1.4, look: { shirt: '#b98f7a', pants: '#3a3340', bun: true } },
+  { at: [147.6, 8.2], rot: 2.4, look: { shirt: '#d6cfbd', pants: '#4a4a44', hat: 'straw' } },
+  { at: [124.6, -8.4], rot: 0.4, look: { shirt: '#7d8a6a', pants: '#3b3b3b', skin: '#c9966a' } },
+  { at: [153.5, 27.6], rot: -2.2, look: { shirt: '#c9b27a', pants: '#5a4638', shorts: true } },
+]
+
+function VillageScene() {
+  const step = useGame((s) => s.step)
+  const side = useGame((s) => s.side)
+  const bundles = useGame((s) => s.bundles)
+  const def = stepDef(step)
+  const night = def.mood === 'night'
+  const y1950 = def.year === '1950'
+  const older = def.year === '1960'
+  const atGate = step === 'v_gate' || step === 'v_friends'
+
+  const who = useGame((s) => s.character)
+  const family = CAST[who]
+  const papa: Look = { ...family.papa50, hair: older ? '#8a8a88' : '#1f1812' }
+  const mama: Look = { ...family.mama, hair: older ? '#77777a' : '#1f1812' }
+  const mei = family.mei
+  // the two children the player did not choose wait outside the gate
+  const [friendA, friendB] = CHARACTERS.filter((c) => c !== who)
+  const meiSize = older ? 0.9 : def.year === '1955' ? 0.76 : 0.6
+
+  return (
+    <>
+      <Village night={night} year={def.year} gateOpen={(def.outside ?? 0) > 0} sign={family.gateSign} />
+      {y1950 && <Truck x={PLACES.lorry.x} z={PLACES.lorry.z} />}
+
+      {/* the family */}
+      {step === 'v_curfew' ? (
+        <Walker from={[VPOS.curfewStart[0] - 1.5, VPOS.curfewStart[1] + 1]} goal={() => [rt.pos.x - 1.2, rt.pos.z + 1.1]} speed={4.9} {...papa} />
+      ) : (
+        <Person
+          id={atGate ? undefined : 'papa'}
+          at={atGate ? VPOS.papaGate : night ? [VPOS.leaflet[0] + 1.6, VPOS.leaflet[1] + 1] : VPOS.papaHome}
+          rot={atGate ? -1.2 : 2.6}
+          {...papa}
+        />
+      )}
+      <Person id="mama" at={VPOS.mamaHome} rot={3} {...mama} />
+      {!night && step !== 'v_curfew' && <Person id="mei" at={VPOS.meiHome} rot={2.8} scale={meiSize} {...mei} />}
+
+      {/* the people who run the place */}
+      {y1950 && (
+        <>
+          <Person id="sergeant" at={VPOS.sergeant} rot={0} shirt="#b9a87c" pants="#a8966c" skin="#b9855a" hat="cap" hatColor="#2c3a52" />
+          <Person id="guard" at={VPOS.guard} rot={-1.4} {...SOLDIER} />
+          <Person at={[101.8, 5.2]} rot={1.6} {...SOLDIER} skin="#d9b08a" />
+        </>
+      )}
+      {(y1950 || older) && (
+        <Person
+          id="ali"
+          at={VPOS.aliGate}
+          rot={1.2}
+          shirt="#6f7a52"
+          pants="#5a6142"
+          skin="#b9855a"
+          hat="songkok"
+          hatColor="#17171c"
+          longSleeves
+          rifle={y1950}
+          hair={older ? '#8a8a88' : '#1f1812'}
+        />
+      )}
+      <Person id="clerk" at={VPOS.clerk} rot={0} shirt="#e3ddcc" pants="#4a4a52" skin="#c9966a" longSleeves />
+      <Person id="wong" at={VPOS.wong} rot={Math.PI} shirt="#d8d2c0" pants="#3a3a44" hair={older ? '#8a8a88' : '#2a221c'} />
+      <Person id="cikgu" at={VPOS.cikgu} rot={-2.4} shirt="#f0ece0" pants="#30384a" longSleeves bun />
+
+      {BYSTANDERS.map((b, i) => (
+        <Person key={i} at={b.at} rot={b.rot} {...b.look} />
+      ))}
+
+      {/* the optional mission */}
+      {y1950 && step !== 'v_curfew' && !night && (
+        <Person
+          id="nenek"
+          at={side === 'carry' || side === 'done' ? VPOS.nenekDoor : VPOS.nenekLorry}
+          rot={side === 'carry' || side === 'done' ? 0 : 0.8}
+          scale={0.9}
+          shirt="#6f6a8a"
+          pants="#2a2a30"
+          hair="#b9b9b6"
+          bun
+          longSleeves
+          sarong
+        />
+      )}
+      {y1950 &&
+        side === 'active' &&
+        BUNDLES.filter((b) => !bundles.includes(b.id)).map((b) => <ItemModel key={b.id} id={`bundle:${b.id}`} shape="bundle" x={b.x} z={b.z} blue />)}
+
+      {/* moments in the story */}
+      {step === 'v_whisper' && <Person id="keong" at={VPOS.keong} rot={2.4} shirt="#4a4a40" pants="#2b2b2b" hat="cap" hatColor="#2f2f2a" longSleeves />}
+      {atGate && (
+        <>
+          <Person at={VPOS.amin} rot={1.4} scale={0.84} {...CAST[friendA].player.work} />
+          <Person at={VPOS.ravi} rot={1.7} scale={0.84} {...CAST[friendB].player.work} />
+        </>
+      )}
+      {step === 'v_night' && <Leaflets />}
+      {step === 'y_radio' && (
+        <>
+          <Person at={[145.6, 14]} rot={2.6} shirt="#8f9bb0" pants="#2c2c34" hat="straw" />
+          <Person at={[143.6, 13.6]} rot={3} shirt="#b98f7a" pants="#3a3340" bun sarong />
+          <Person at={[146.4, 15.2]} rot={-2.2} shirt="#6f7a52" pants="#5a6142" skin="#b9855a" hat="songkok" hatColor="#17171c" />
+        </>
+      )}
+      {step === 'e_child' && (
+        <Walker from={[VPOS.child[0] + 9, VPOS.child[1] + 1]} goal={() => [rt.pos.x + 1.3, rt.pos.z + 0.4]} speed={5} scale={0.62} shirt="#ece8dc" pants="#b39a68" shorts />
+      )}
+    </>
+  )
+}
+
+/* ---------- markers, interaction, the on-screen pointer ---------- */
+
+function Markers() {
+  const step = useGame((s) => s.step)
+  const latex = useGame((s) => s.latex)
+  const inventory = useGame((s) => s.inventory)
+  const side = useGame((s) => s.side)
+  const bundles = useGame((s) => s.bundles)
+  const list = useMemo(() => buildInteractables(useGame.getState()), [step, latex, inventory, side, bundles])
+  return (
+    <>
+      {list
+        .filter((i) => i.kind !== 'talk')
+        .map((i) => (
+          <Marker key={i.id} x={i.x} z={i.z} h={i.marker} small={i.small} blue={i.kind === 'side'} />
+        ))}
+    </>
+  )
+}
+
+/** Each frame: is the player next to something usable? Story objectives win ties. */
+function InteractionSystem() {
+  useFrame(() => {
+    const s = useGame.getState()
+    if (isBlocked(s)) return
+    const list = buildInteractables(s)
+    let best: Interactable | null = null
+    let bestD = Infinity
+    for (const it of list) {
+      const d = Math.hypot(rt.pos.x - it.x, rt.pos.z - it.z)
+      if (d >= it.r) continue
+      if (it.auto || rt.pending === it.id) {
+        rt.pending = null
+        if (!it.auto) rt.target = null
+        it.run()
+        return
+      }
+      const score = d - (it.kind === 'main' ? 0.8 : it.kind === 'side' ? 0.4 : 0)
+      if (score < bestD) {
+        best = it
+        bestD = score
+      }
+    }
+    const id = best ? best.id : null
+    if (id !== s.nearby) useGame.setState({ nearby: id })
+  })
+  return null
+}
+
+/**
+ * The on-screen pointer to the story's current goal, with its distance. From behind the player you
+ * cannot always see where to go, so the pointer slides to the screen edge when the goal is out of view.
+ */
+function Waypoint() {
+  const v = useMemo(() => new Vector3(), [])
+  useFrame(({ camera }) => {
+    const el = ui.waypoint
+    if (!el) return
+    const s = useGame.getState()
+    let best: Interactable | null = null
+    let bestD = Infinity
+    if (!isBlocked(s)) {
+      for (const it of buildInteractables(s)) {
+        if (it.small || it.kind !== 'main') continue
+        const d = Math.hypot(rt.pos.x - it.x, rt.pos.z - it.z)
+        if (d < bestD) {
+          best = it
+          bestD = d
+        }
+      }
+    }
+    if (!best) {
+      el.style.display = 'none'
+      return
+    }
+    v.set(best.x, best.marker, best.z).project(camera)
+    const behind = v.z > 1
+    let sx = behind ? -v.x : v.x
+    let sy = behind ? -v.y : v.y
+    const k = Math.max(Math.abs(sx) / 0.86, Math.abs(sy) / 0.74)
+    const off = behind || k > 1
+    if (!off && bestD < 7) {
+      el.style.display = 'none'
+      return
+    }
+    if (off) {
+      sx /= Math.max(k, 1e-3)
+      sy /= Math.max(k, 1e-3)
+    }
+    el.style.display = 'flex'
+    el.style.left = `${(sx * 0.5 + 0.5) * 100}%`
+    el.style.top = `${(-sy * 0.5 + 0.5) * 100}%`
+    el.classList.toggle('edge', off)
+    const label = `${Math.round(bestD)} m`
+    const text = el.lastElementChild as HTMLElement
+    if (text.textContent !== label) text.textContent = label
+  })
+  return null
+}
+
+function World() {
+  const zone = useGame((s) => stepDef(s.step).zone)
+  return zone === 'home' ? <HomeScene /> : <VillageScene />
+}
+
+export default function IslandScreen() {
+  useEffect(() => {
+    const MOVE = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']
+    const down = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase()
+      const s = useGame.getState()
+      if (MOVE.includes(k)) {
+        rt.keys.add(k)
+        if (k.startsWith('arrow')) e.preventDefault()
+        return
+      }
+      if (e.repeat) return
+      if (s.dialogue && ['1', '2', '3'].includes(k)) {
+        const d = s.dialogue
+        if (d.index === d.def.lines.length - 1 && d.def.choices) s.choose(Number(k) - 1)
+        return
+      }
+      if (k !== 'e' && k !== ' ' && k !== 'enter') return
+      if (e.target instanceof HTMLButtonElement && k !== 'e') return // let the focused button handle it
+      if (k === ' ') e.preventDefault()
+      if (s.cardQueue.length || s.journalOpen || s.shopOpen) return
+      if (s.dialogue) s.advance()
+      else if (k === ' ') {
+        if (!isBlocked(s) && rt.y === 0) rt.vy = JUMP
+      } else triggerNearby()
+    }
+    const up = (e: KeyboardEvent) => rt.keys.delete(e.key.toLowerCase())
+    const clear = () => rt.keys.clear()
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', clear)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', clear)
+      clear()
+    }
+  }, [])
+
+  // The mouse or one finger does both jobs: a short tap walks or uses things, a drag turns the camera.
+  const drag = useRef({ id: -1, x: 0, y: 0, moved: 0 })
+  const onDown = (e: ReactPointerEvent) => {
+    if ((e.target as HTMLElement).tagName !== 'CANVAS') return
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 }
+  }
+  const onMove = (e: ReactPointerEvent) => {
+    const d = drag.current
+    if (d.id !== e.pointerId) return
+    const dx = e.clientX - d.x
+    const dy = e.clientY - d.y
+    d.x = e.clientX
+    d.y = e.clientY
+    d.moved += Math.abs(dx) + Math.abs(dy)
+    if (d.moved > 10) {
+      rt.camYaw += dx * 0.005
+      rt.camPitch = Math.min(0.95, Math.max(-0.12, rt.camPitch + dy * 0.004))
+      rt.lastLook = performance.now()
+    }
+  }
+  const onUp = (e: ReactPointerEvent) => {
+    const d = drag.current
+    if (d.id !== e.pointerId) return
+    d.id = -1
+    if (d.moved <= 10 && tap.action) tap.action()
+    tap.action = null
+  }
+  const onCancel = () => {
+    drag.current.id = -1
+    tap.action = null
+  }
+
+  return (
+    <div className="screen" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}>
+      <Canvas shadows dpr={[1, LOW_QUALITY ? 1.25 : 1.75]} camera={{ fov: 50, near: 0.25, far: 3400, position: [0, 3, 10] }}>
+        <Atmosphere />
+        <Terrain />
+        <Grass />
+        <Forest />
+        <TropicalPlants />
+        <World />
+        <Markers />
+        <Player />
+        <CameraRig />
+        <InteractionSystem />
+        <MarchSystem />
+        <Waypoint />
+      </Canvas>
+      <Hud />
+    </div>
+  )
+}
+

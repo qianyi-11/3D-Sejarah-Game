@@ -1,0 +1,225 @@
+/** Where things stand on the Briggs Plan island. x runs east, z runs south, 1 unit = 1 metre. */
+
+export type Zone = 'home' | 'village'
+
+export interface Circle {
+  x: number
+  z: number
+  r: number
+}
+/** Axis-aligned box on the ground the player cannot walk through. */
+export interface Rect {
+  x0: number
+  x1: number
+  z0: number
+  z1: number
+}
+const box = (x: number, z: number, w: number, d: number): Rect => ({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 })
+
+/* ---------- the family's old home at the jungle's edge ---------- */
+
+export const HOME_CENTRE = { x: 0, z: 0 }
+export const HOME_BOUNDS = { minX: -12.5, maxX: 31, minZ: -12.5, maxZ: 14.8, maxR: 32 }
+export const HOUSE = { x: 0, z: -3, w: 5.2, d: 4.2 }
+export const TRUCK = { x: 9, z: 13 }
+export const ROAD_Z = 13
+
+export interface EstateTree {
+  id: string
+  x: number
+  z: number
+  latex: boolean
+}
+const LATEX_AT = new Set(['13.5,-3', '18,1.5', '22.5,-7.5'])
+export const ESTATE: EstateTree[] = []
+for (const x of [13.5, 18, 22.5, 27]) {
+  for (const z of [-12, -7.5, -3, 1.5, 6]) {
+    ESTATE.push({ id: `tree:${x},${z}`, x, z, latex: LATEX_AT.has(`${x},${z}`) })
+  }
+}
+export const LATEX_TREES = ESTATE.filter((t) => t.latex)
+
+export interface ItemDef {
+  id: string
+  icon: string
+  x: number
+  z: number
+}
+/** The things the family can pack when the soldiers come. */
+export const ITEMS: ItemDef[] = [
+  { id: 'rice', icon: '🍚', x: 3.9, z: -0.2 },
+  { id: 'pot', icon: '🍲', x: -3.9, z: -0.6 },
+  { id: 'photo', icon: '🖼️', x: -0.8, z: 1.4 },
+  { id: 'clothes', icon: '👕', x: 5.2, z: -4.2 },
+  { id: 'knife', icon: '🔪', x: 7.4, z: 2.2 },
+  { id: 'chickens', icon: '🐔', x: -5.6, z: -5.2 },
+  { id: 'books', icon: '📚', x: 3.4, z: 3.4 },
+  { id: 'tabung', icon: '💰', x: -4.4, z: 2 },
+  { id: 'blanket', icon: '🛏️', x: 5.8, z: 0.8 },
+  { id: 'doll', icon: '🧸', x: -2.4, z: 4.2 },
+]
+
+export const POS = {
+  start: [1, 3] as const,
+  papaEstate: [11, 0.5] as const,
+  papaHome: [3.6, 2.8] as const,
+  papaRaid: [2.6, 1.6] as const,
+  mama: [1.5, 0.7] as const,
+  mei: [-1.6, 1.6] as const,
+  stranger1: [-6, 1.5] as const,
+  stranger2: [-7.3, 0.5] as const,
+  ali: [-3, 11.4] as const,
+  officer: [0.2, 5.2] as const,
+  /** Behind the lorry's tailgate, where the family climbs in. */
+  board: [5.2, 12.5] as const,
+}
+
+/** Soldiers ringed around the house on the morning of the move. */
+export const RAID_SOLDIERS: [number, number, number][] = [
+  [-5.5, 4.5, 2.2],
+  [6.5, 4.8, -2.2],
+  [-7.5, -3, 1.6],
+  [8, -4, -1.6],
+  [-2.5, 9.5, 0],
+  [3.4, 10.6, 3.1],
+  [-9.5, 11.5, 0.4],
+]
+
+/* ---------- the New Village ---------- */
+
+export const VILLAGE = { minX: 100, maxX: 170, minZ: -22, maxZ: 42, gateZ: 10, gateHalf: 2.6, roadZ: 10, laneX: 135.5 }
+export const VILLAGE_CENTRE = { x: 135, z: 10 }
+
+export interface HouseDef {
+  id: string
+  x: number
+  z: number
+  /** 1: door faces south (+z); -1: door faces north. */
+  face: 1 | -1
+  roof: 'zinc' | 'thatch'
+}
+const W = 5
+const D = 4.2
+function row(z: number, face: 1 | -1, xs: number[], tag: string): HouseDef[] {
+  return xs.map((x, i) => ({ id: `${tag}${i}`, x, z, face, roof: (i + (face > 0 ? 0 : 1)) % 3 === 0 ? 'thatch' : 'zinc' }))
+}
+export const HOUSES: HouseDef[] = [
+  ...row(2, 1, [119, 143, 152, 161], 'n'),
+  ...row(18, -1, [110, 119, 128, 152, 161], 's'),
+  ...row(-13, 1, [112, 124, 148, 160], 'bn'),
+  ...row(33, -1, [112, 124, 148], 'bs'),
+]
+export const HOUSE_SIZE = { w: W, d: D }
+
+/** Point just outside a house's front door. */
+export const doorOf = (h: HouseDef): [number, number] => [h.x + 0.6 * h.face, h.z + (D / 2 + 1.3) * h.face]
+
+export const FAMILY_HOUSE = HOUSES.find((h) => h.id === 's1')!
+export const NENEK_HOUSE = HOUSES.find((h) => h.id === 'n2')!
+
+export const PLACES = {
+  gateIn: [103.5, 10] as const,
+  gateOut: [95, 10] as const,
+  post: { x: 110, z: 2.6, w: 4.4, d: 3.6 },
+  stall: { x: 128, z: 3, w: 5.4, d: 3.4 },
+  shop: { x: 143, z: 17.6, w: 5.4, d: 4 },
+  school: { x: 160, z: 33, w: 8, d: 4.6 },
+  well: { x: 132.4, z: 13.6 },
+  lorry: { x: 107, z: 13.6 },
+  towers: [
+    [103.2, -1.5],
+    [166.5, 38.5],
+  ] as [number, number][],
+}
+
+export const VPOS = {
+  arrive: [104.5, 10.4, 1.45] as const, // x, z, facing east into the village
+  home: doorOf(FAMILY_HOUSE),
+  nenekDoor: doorOf(NENEK_HOUSE),
+  papaHome: [117.4, 14.2] as const,
+  mamaHome: [120.6, 14.6] as const,
+  meiHome: [121.8, 13.6] as const,
+  sergeant: [110.4, 4.95] as const,
+  clerk: [128, 3.9] as const,
+  wong: [142.2, 16.5] as const,
+  cikgu: [157.5, 29.6] as const,
+  aliGate: [102.6, 6.8] as const,
+  guard: [102.4, 12.9] as const,
+  nenekLorry: [104.6, 15.4] as const,
+  keong: [115.4, 12.6] as const,
+  papaGate: [104.6, 11.4] as const,
+  amin: [96.2, 7.9] as const,
+  ravi: [95.6, 12] as const,
+  curfewStart: [50, 10, 1.57] as const,
+  leaflet: [122.6, 11.4] as const,
+  radio: [144.7, 15.1] as const,
+  child: [97, 9] as const,
+}
+
+/** Nenek Lim's bundles, dropped where the lorry unloaded. */
+export const BUNDLES: { id: string; x: number; z: number }[] = [
+  { id: 'b1', x: 103.2, z: 13.4 },
+  { id: 'b2', x: 105.8, z: 16.6 },
+  { id: 'b3', x: 109.6, z: 15.9 },
+  { id: 'b4', x: 107.8, z: 17.6 },
+]
+
+/* ---------- collision ---------- */
+
+const HOME_RECTS: Rect[] = [box(HOUSE.x, HOUSE.z, HOUSE.w + 0.4, HOUSE.d + 0.4)]
+const HOME_CIRCLES: Circle[] = ESTATE.map((t) => ({ x: t.x, z: t.z, r: 0.2 }))
+const TRUCK_RECT = box(TRUCK.x + 0.6, TRUCK.z, 7.4, 2.6)
+
+const VILLAGE_RECTS: Rect[] = [
+  ...HOUSES.map((h) => box(h.x, h.z, W + 0.4, D + 0.4)),
+  box(PLACES.post.x, PLACES.post.z, PLACES.post.w + 0.3, PLACES.post.d + 0.3),
+  box(PLACES.stall.x, PLACES.stall.z, PLACES.stall.w + 0.2, PLACES.stall.d + 0.2),
+  box(PLACES.shop.x, PLACES.shop.z, PLACES.shop.w + 0.2, PLACES.shop.d + 0.2),
+  box(PLACES.school.x, PLACES.school.z, PLACES.school.w + 0.3, PLACES.school.d + 0.3),
+  box(PLACES.lorry.x + 0.6, PLACES.lorry.z, 7.4, 2.6),
+]
+const VILLAGE_CIRCLES: Circle[] = [
+  { x: PLACES.well.x, z: PLACES.well.z, r: 0.75 },
+  ...PLACES.towers.map(([x, z]) => ({ x, z, r: 1.3 })),
+]
+
+export function collidersFor(zone: Zone, lorryAtHome: boolean): { rects: Rect[]; circles: Circle[] } {
+  if (zone === 'village') return { rects: VILLAGE_RECTS, circles: VILLAGE_CIRCLES }
+  return { rects: lorryAtHome ? [...HOME_RECTS, TRUCK_RECT] : HOME_RECTS, circles: HOME_CIRCLES }
+}
+
+/**
+ * Keeps a point inside the area the player may walk in. `outside` is how far west of the gate they
+ * may go (0 when the gate is shut); `prevX` is where they stood a moment ago, which tells us which
+ * side of the fence they are on.
+ */
+export function confine(zone: Zone, p: { x: number; z: number }, outside: number, prevX: number) {
+  if (zone === 'home') {
+    const b = HOME_BOUNDS
+    p.x = Math.min(b.maxX, Math.max(b.minX, p.x))
+    p.z = Math.min(b.maxZ, Math.max(b.minZ, p.z))
+    const r = Math.hypot(p.x, p.z)
+    if (r > b.maxR) {
+      p.x *= b.maxR / r
+      p.z *= b.maxR / r
+    }
+    return
+  }
+  const v = VILLAGE
+  const pad = 0.7
+  const wasOutside = prevX < v.minX
+  if (!wasOutside) {
+    // the west fence: only the gate opening lets you through, and only while it is open
+    const inOpening = Math.abs(p.z - v.gateZ) < v.gateHalf - 0.4
+    if (p.x < v.minX + pad && !(outside > 0 && inOpening)) p.x = v.minX + pad
+  }
+  if (p.x < v.minX) {
+    // out on the road beyond the gate
+    p.x = Math.max(p.x, v.minX - outside)
+    const half = p.x > v.minX - 1.5 ? v.gateHalf - 0.4 : 3.4
+    p.z = Math.min(v.gateZ + half, Math.max(v.gateZ - half, p.z))
+  } else {
+    p.x = Math.min(v.maxX - pad, p.x)
+    p.z = Math.min(v.maxZ - pad, Math.max(v.minZ + pad, p.z))
+  }
+}
