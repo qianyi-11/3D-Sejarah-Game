@@ -230,21 +230,21 @@ export const wireTex = () =>
   )
 
 /** A painted signboard. */
-export function signTex(text: string, sub = '') {
-  return once(`sign:${text}:${sub}`, () =>
+export function signTex(text: string, sub = '', bg = '#e9e1cc', fg = '#231f1a') {
+  return once(`sign:${text}:${sub}:${bg}`, () =>
     paint(512, 128, 15, (ctx, w, h) => {
-      ctx.fillStyle = '#e9e1cc'
+      ctx.fillStyle = bg
       ctx.fillRect(0, 0, w, h)
-      ctx.strokeStyle = '#2a2520'
+      ctx.strokeStyle = fg
       ctx.lineWidth = 8
       ctx.strokeRect(4, 4, w - 8, h - 8)
-      ctx.fillStyle = '#231f1a'
+      ctx.fillStyle = fg
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.font = `bold ${sub ? 54 : 66}px Georgia, serif`
+      ctx.font = `bold ${sub ? 54 : 66}px Georgia, 'Noto Serif SC', 'Microsoft YaHei', serif`
       ctx.fillText(text, w / 2, sub ? h * 0.4 : h / 2, w - 40)
       if (sub) {
-        ctx.font = '28px Georgia, serif'
+        ctx.font = `28px Georgia, 'Noto Serif SC', 'Microsoft YaHei', serif`
         ctx.fillText(sub, w / 2, h * 0.76, w - 40)
       }
       // weathering
@@ -256,6 +256,117 @@ export function signTex(text: string, sub = '') {
     }),
   )
 }
+
+/** What is pinned to each notice board. Notices of the time were printed in several languages. */
+const NOTICES: Record<string, [string, string, string][]> = {
+  curfew: [
+    ['NOTIS · NOTICE · 通告', 'PERINTAH BERKURUNG', 'CURFEW · 戒嚴'],
+    ['KAD PENGENALAN', 'MESTI DIBAWA', 'CARRY YOUR IDENTITY CARD'],
+    ['SEMUA ORANG', 'AKAN DIPERIKSA', 'ALL PERSONS WILL BE SEARCHED'],
+  ],
+  ration: [
+    ['CATUAN BERAS', 'RICE RATION', '米糧配給'],
+    ['TUNJUKKAN KAD', 'SHOW YOUR CARD', '出示身份證'],
+    ['TIADA MAKANAN', 'KELUAR PAGAR', 'NO FOOD BEYOND THE FENCE'],
+  ],
+  village: [
+    ['PENGUMUMAN', 'ANNOUNCEMENT', '佈告'],
+    ['SEKOLAH', 'KLINIK', 'BEKALAN AIR'],
+    ['HOME GUARD', 'SUKARELAWAN', 'DIPERLUKAN'],
+  ],
+}
+export type NoticeKind = 'curfew' | 'ration' | 'village'
+
+/** A wooden board with three weathered paper notices pinned to it. */
+export function noticeTex(kind: NoticeKind) {
+  return once(`notice:${kind}`, () =>
+    paint(512, 320, 16, (ctx, w, h, rnd) => {
+      ctx.fillStyle = '#6a513a'
+      ctx.fillRect(0, 0, w, h)
+      for (let i = 0; i < 60; i++) {
+        ctx.strokeStyle = rnd() > 0.5 ? 'rgba(40,26,14,0.35)' : 'rgba(170,135,95,0.25)'
+        ctx.lineWidth = 1 + rnd() * 2
+        const y = rnd() * h
+        ctx.beginPath()
+        ctx.moveTo(0, y)
+        ctx.lineTo(w, y + rnd() * 8 - 4)
+        ctx.stroke()
+      }
+      NOTICES[kind].forEach((lines, i) => {
+        const pw = 148
+        const ph = 210 - (i % 2) * 34
+        ctx.save()
+        ctx.translate(20 + i * 162 + pw / 2, 40 + (i % 2) * 22 + ph / 2)
+        ctx.rotate((rnd() - 0.5) * 0.09)
+        ctx.fillStyle = ['#e7dfc8', '#ddd3b6', '#ece6d4'][i]
+        ctx.fillRect(-pw / 2, -ph / 2, pw, ph)
+        ctx.fillStyle = '#2a241c'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        lines.forEach((line, k) => {
+          ctx.font = `${k === 0 ? 'bold 17' : '15'}px Georgia, 'Noto Serif SC', 'Microsoft YaHei', serif`
+          ctx.fillText(line, 0, -ph / 2 + 34 + k * 30, pw - 14)
+        })
+        // lines of small print
+        ctx.fillStyle = 'rgba(42,36,28,0.45)'
+        for (let k = 0; k < 5; k++) ctx.fillRect(-pw / 2 + 14, -ph / 2 + 124 + k * 14, pw - 28 - (k === 4 ? 40 : 0), 3)
+        // the pin
+        ctx.fillStyle = '#7a2a22'
+        ctx.beginPath()
+        ctx.arc(0, -ph / 2 + 9, 4, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+      })
+    }),
+  )
+}
+
+/** Woven rattan, for baskets. */
+export const weaveTex = () =>
+  once('weave', () =>
+    paint(
+      128,
+      128,
+      17,
+      (ctx, w, h, rnd) => {
+        ctx.fillStyle = '#a8895a'
+        ctx.fillRect(0, 0, w, h)
+        const step = 16
+        for (let y = 0; y < h; y += step) {
+          for (let x = 0; x < w; x += step) {
+            const over = ((x + y) / step) % 2 === 0
+            ctx.fillStyle = over ? `rgb(${186 + rnd() * 20}, ${152 + rnd() * 18}, ${100 + rnd() * 16})` : `rgb(${128 + rnd() * 16}, ${100 + rnd() * 14}, ${62 + rnd() * 12})`
+            ctx.fillRect(x + 1, y + 1, step - 2, step - 2)
+          }
+        }
+      },
+      true,
+    ),
+  )
+
+/** Coarse jute cloth, for sacks and sandbags. */
+export const burlapTex = () =>
+  once('burlap', () =>
+    paint(
+      128,
+      128,
+      18,
+      (ctx, w, h, rnd) => {
+        ctx.fillStyle = '#b9a67c'
+        ctx.fillRect(0, 0, w, h)
+        for (let i = 0; i < w; i += 3) {
+          ctx.fillStyle = `rgba(${90 + rnd() * 50}, ${74 + rnd() * 40}, ${44 + rnd() * 30}, 0.35)`
+          ctx.fillRect(i, 0, 1, h)
+          ctx.fillRect(0, i, w, 1)
+        }
+        for (let i = 0; i < 500; i++) {
+          ctx.fillStyle = rnd() > 0.5 ? 'rgba(235,222,188,0.3)' : 'rgba(70,56,34,0.3)'
+          ctx.fillRect(rnd() * w, rnd() * h, 2, 2)
+        }
+      },
+      true,
+    ),
+  )
 
 export const cloudTex = () =>
   once('cloud', () =>

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { ALL_CARDS, BAG_SIZE, isBlocked, stepDef, useGame } from '../state/store'
+import { ALL_CARDS, isBlocked, stepDef, useGame } from '../state/store'
 import { useT } from '../i18n'
-import { ESTATE, FAMILY_HOUSE, HOUSE, HOUSE_SIZE, HOUSES, ITEMS, PLACES, ROAD_Z, VILLAGE } from '../game/layout'
+import { ESTATE, FAMILY_HOUSE, HOUSE, HOUSE_SIZE, HOUSES, PLACES, ROAD_Z, VILLAGE } from '../game/layout'
 import { rt, ui } from '../game/runtime'
 import { buildInteractables, onTick, onTimeUp } from '../game/story'
 import LangToggle from './LangToggle'
-import { CardPopup, DialogueBox, EndScreen, Journal, RideCard, Shop, TitleCard } from './Overlays'
+import { CardPopup, DialogueBox, EndScreen, Journal, Shop, TitleCard } from './Overlays'
 
 /** A round map centred on the player, north at the top. Gold is the story, blue the optional mission. */
 function Minimap() {
@@ -139,16 +139,17 @@ export default function Hud() {
   const cardQueue = useGame((s) => s.cardQueue)
   const journalOpen = useGame((s) => s.journalOpen)
   const shopOpen = useGame((s) => s.shopOpen)
-  const inventory = useGame((s) => s.inventory)
   const latex = useGame((s) => s.latex)
   const timeLeft = useGame((s) => s.timeLeft)
   const toast = useGame((s) => s.toast)
+  const banner = useGame((s) => s.banner)
+  const cine = useGame((s) => s.cine)
   const xp = useGame((s) => s.xp)
   const side = useGame((s) => s.side)
   const bundles = useGame((s) => s.bundles)
 
   const def = stepDef(step)
-  const packing = step === 'r_pack'
+  const racing = step === 'v_curfew'
   const overlay = !!def.overlay
 
   // A step's countdown pauses while a dialogue, card or menu is open.
@@ -167,7 +168,7 @@ export default function Hud() {
 
   const near = useMemo(
     () => (nearby ? buildInteractables(useGame.getState()).find((i) => i.id === nearby && !i.auto) : undefined),
-    [nearby, step, inventory, latex, side, bundles],
+    [nearby, step, latex, side, bundles],
   )
   const showSide = def.free && def.year === '1950' && side !== 'done'
 
@@ -189,7 +190,7 @@ export default function Hud() {
         <LangToggle />
       </div>
 
-      {!overlay && (
+      {!overlay && !cine && (
         <div className="tracker">
           {def.objective && (
             <div className={'trk main' + (def.timer ? ' urgent' : '')}>
@@ -209,7 +210,7 @@ export default function Hud() {
         </div>
       )}
 
-      {!overlay && <Minimap />}
+      {!overlay && !cine && <Minimap />}
 
       <div
         className="waypoint"
@@ -228,37 +229,37 @@ export default function Hud() {
         </div>
       )}
 
-      {!overlay && !dialogue && (
+      {!overlay && !dialogue && !cine && (
         <div className="bottom">
           {near && (
             <button className="btn interact" onClick={near.run}>
               {t(near.label, near.vars)} <kbd>E</kbd>
             </button>
           )}
-          {packing && (
-            <div className="bag" aria-label={t('ui.bag')}>
-              <span className="bag-title">
-                🎒 {inventory.length}/{BAG_SIZE}
-              </span>
-              {Array.from({ length: BAG_SIZE }, (_, i) => {
-                const item = ITEMS.find((it) => it.id === inventory[i])
-                return item ? (
-                  <button key={i} className="slot full" title={t(`item.${item.id}`)} onClick={() => useGame.getState().dropItem(item.id)}>
-                    <span className="icon">{item.icon}</span>
-                    <span className="name">{t(`item.${item.id}`)}</span>
-                  </button>
-                ) : (
-                  <div key={i} className="slot" />
-                )
-              })}
-            </div>
-          )}
+        </div>
+      )}
+
+      {racing && !dialogue && (
+        <button
+          className="btn sprint"
+          onPointerDown={() => (rt.sprint = true)}
+          onPointerUp={() => (rt.sprint = false)}
+          onPointerLeave={() => (rt.sprint = false)}
+          onPointerCancel={() => (rt.sprint = false)}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          🏃 {t('act.sprint')}
+        </button>
+      )}
+
+      {banner && (
+        <div className="banner" key={banner.n}>
+          {t(banner.key)}
         </div>
       )}
 
       {dialogue && <DialogueBox />}
       {def.overlay === 'title' && <TitleCard step={step} key={step} />}
-      {def.overlay === 'ride' && <RideCard />}
       {def.overlay === 'end' && <EndScreen />}
       {shopOpen && <Shop />}
       {journalOpen && <Journal />}

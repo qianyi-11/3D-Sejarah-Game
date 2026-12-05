@@ -1,4 +1,4 @@
-import { BUNDLES, HOUSE, HOUSE_SIZE, HOUSES, ITEMS, PLACES, ROAD_Z, VILLAGE, VILLAGE_CENTRE } from './layout'
+import { BUNDLES, HOUSE, HOUSE_SIZE, HOUSES, PLACES, POS, ROAD_Z, VILLAGE, VILLAGE_CENTRE } from './layout'
 
 /* Shape of the land and what covers it. The two places the player walks (the old home and the
    New Village) and the road between them are flat; hills rise to the north and west and the
@@ -115,7 +115,7 @@ export function grassAllowed(x: number, z: number, roll: number) {
   }
   if (nearRect(x, z, HOUSE.x, HOUSE.z, HOUSE.w, HOUSE.d, 0.5)) return false
   if (Math.abs(x + 7.5) < 2.1 && Math.abs(z - 4.5) < 1.7) return false // vegetable bed
-  for (const it of ITEMS) if (Math.hypot(x - it.x, z - it.z) < 1.1) return false
+  if (Math.hypot(x - POS.luggage[0], z - POS.luggage[1]) < 1.1) return false
   if (dirtAt(x, z) > 0.25 + roll * 0.35) return false
   // under the jungle canopy little grass grows
   if (forestAt(x, z) > 0 && roll > 0.3) return false

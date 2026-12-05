@@ -52,7 +52,7 @@ const CAP = 5
 const RADIAL = 12
 
 /** A jointed human figure about 1.7 m tall, facing +z. */
-export function Figure({ look, gait }: { look: Look; gait?: MutableRefObject<Gait> }) {
+export function Figure({ look, gait, stamping }: { look: Look; gait?: MutableRefObject<Gait>; stamping?: boolean }) {
   const { shirt, pants = '#3a3f4a', skin = '#d9a77e', hair = '#1f1812', shoes = '#2a221c', hat, hatColor = '#cdb874' } = look
   const body = useRef<Group>(null!)
   const legL = useRef<Group>(null!)
@@ -79,6 +79,11 @@ export function Figure({ look, gait }: { look: Look; gait?: MutableRefObject<Gai
     armR.current.rotation.x = -s * 0.5 * amp - breathe * 0.02
     elbowL.current.rotation.x = -(0.12 + 0.55 * amp)
     elbowR.current.rotation.x = -(0.12 + 0.55 * amp)
+    if (stamping) {
+      // one arm reaches forward and comes down again and again, as when stamping papers on a counter
+      armR.current.rotation.x = -(0.72 + 0.5 * Math.abs(Math.sin(clock.elapsedTime * 8.7)))
+      elbowR.current.rotation.x = -0.95
+    }
     body.current.position.y = Math.abs(Math.cos(ph)) * 0.035 * amp
     body.current.rotation.x = 0.07 * amp
   })
@@ -251,8 +256,9 @@ export function Person({
   rot = 0,
   scale = 1,
   id,
+  stamp,
   ...look
-}: Look & { at: readonly number[]; rot?: number; scale?: number; id?: string }) {
+}: Look & { at: readonly number[]; rot?: number; scale?: number; id?: string; stamp?: boolean }) {
   const ref = useRef<Group>(null!)
   useFrame((_, dt) => {
     const dx = rt.pos.x - at[0]
@@ -264,7 +270,7 @@ export function Person({
   })
   return (
     <group ref={ref} position={[at[0], 0, at[1]]} rotation-y={rot} scale={scale} onPointerDown={id ? tapTo(id, at[0], at[1]) : undefined}>
-      <Figure look={look} />
+      <Figure look={look} stamping={stamp} />
     </group>
   )
 }
@@ -628,152 +634,6 @@ function Mat({ c, rough = 0.85 }: { c: string; rough?: number }) {
 
 function ItemShape({ id }: { id: string }) {
   switch (id) {
-    case 'rice':
-      return (
-        <mesh position-y={0.2} scale={[1, 0.8, 0.7]} castShadow>
-          <capsuleGeometry args={[0.2, 0.3, 5, 12]} />
-          <Mat c="#d9cba6" rough={1} />
-        </mesh>
-      )
-    case 'pot':
-      return (
-        <>
-          <mesh position-y={0.13} castShadow>
-            <cylinderGeometry args={[0.2, 0.15, 0.26, 18]} />
-            <meshStandardMaterial color="#2b2b2d" roughness={0.5} metalness={0.7} />
-          </mesh>
-          <mesh position-y={0.27}>
-            <cylinderGeometry args={[0.21, 0.21, 0.02, 18]} />
-            <meshStandardMaterial color="#3a3a3d" roughness={0.5} metalness={0.7} />
-          </mesh>
-        </>
-      )
-    case 'photo':
-      return (
-        <group position-y={0.19} rotation-x={-0.3}>
-          <mesh castShadow>
-            <boxGeometry args={[0.3, 0.38, 0.025]} />
-            <Mat c="#5a3a20" />
-          </mesh>
-          <mesh position-z={0.014}>
-            <boxGeometry args={[0.23, 0.31, 0.004]} />
-            <Mat c="#d8cfb8" rough={0.5} />
-          </mesh>
-          <mesh position={[0, -0.02, 0.017]}>
-            <boxGeometry args={[0.15, 0.17, 0.002]} />
-            <Mat c="#6f665a" rough={0.5} />
-          </mesh>
-        </group>
-      )
-    case 'clothes':
-      return (
-        <>
-          <mesh position-y={0.06} castShadow>
-            <boxGeometry args={[0.4, 0.12, 0.3]} />
-            <Mat c="#48658f" rough={1} />
-          </mesh>
-          <mesh position-y={0.17} castShadow>
-            <boxGeometry args={[0.38, 0.1, 0.28]} />
-            <Mat c="#a9584e" rough={1} />
-          </mesh>
-          <mesh position-y={0.26} castShadow>
-            <boxGeometry args={[0.36, 0.08, 0.27]} />
-            <Mat c="#d6cdb8" rough={1} />
-          </mesh>
-        </>
-      )
-    case 'knife':
-      return (
-        <group position-y={0.03} rotation={[Math.PI / 2, 0, 0.6]}>
-          <mesh position-y={-0.1}>
-            <cylinderGeometry args={[0.018, 0.02, 0.2, 8]} />
-            <Mat c="#6b4a2c" />
-          </mesh>
-          <mesh position-y={0.1} castShadow>
-            <boxGeometry args={[0.035, 0.2, 0.008]} />
-            <meshStandardMaterial color="#b7bcc0" roughness={0.35} metalness={0.9} />
-          </mesh>
-          <mesh position={[0.03, 0.2, 0]} rotation-z={-0.9}>
-            <boxGeometry args={[0.03, 0.08, 0.008]} />
-            <meshStandardMaterial color="#b7bcc0" roughness={0.35} metalness={0.9} />
-          </mesh>
-        </group>
-      )
-    case 'chickens':
-      return (
-        <>
-          <mesh position-y={0.25}>
-            <boxGeometry args={[0.9, 0.5, 0.6]} />
-            <meshStandardMaterial color="#a8834f" wireframe />
-          </mesh>
-          {[-0.2, 0.2].map((cx) => (
-            <group key={cx} position={[cx, 0.14, 0]} rotation-y={cx * 3}>
-              <mesh scale={[0.8, 0.9, 1.2]} castShadow>
-                <sphereGeometry args={[0.12, 12, 10]} />
-                <Mat c={cx < 0 ? '#e9e2d2' : '#8a5a34'} rough={1} />
-              </mesh>
-              <mesh position={[0, 0.13, 0.12]}>
-                <sphereGeometry args={[0.055, 10, 8]} />
-                <Mat c={cx < 0 ? '#e9e2d2' : '#8a5a34'} rough={1} />
-              </mesh>
-              <mesh position={[0, 0.19, 0.12]}>
-                <boxGeometry args={[0.012, 0.04, 0.05]} />
-                <Mat c="#b8281c" />
-              </mesh>
-            </group>
-          ))}
-        </>
-      )
-    case 'books':
-      return (
-        <>
-          {['#35603f', '#9a6f24', '#6f2f2f'].map((c, i) => (
-            <mesh key={c} position-y={0.02 + i * 0.04} rotation-y={i * 0.25} castShadow>
-              <boxGeometry args={[0.2, 0.035, 0.27]} />
-              <Mat c={c} />
-            </mesh>
-          ))}
-        </>
-      )
-    case 'tabung':
-      return (
-        <>
-          <mesh position-y={0.09} castShadow>
-            <cylinderGeometry args={[0.07, 0.07, 0.18, 16]} />
-            <meshStandardMaterial color="#9a2f25" roughness={0.45} metalness={0.5} />
-          </mesh>
-          <mesh position-y={0.181}>
-            <boxGeometry args={[0.06, 0.004, 0.012]} />
-            <Mat c="#1a120c" />
-          </mesh>
-        </>
-      )
-    case 'blanket':
-      return (
-        <>
-          <mesh position-y={0.13} rotation-z={Math.PI / 2} castShadow>
-            <cylinderGeometry args={[0.13, 0.13, 0.7, 14]} />
-            <Mat c="#b8734c" rough={1} />
-          </mesh>
-          <mesh position={[0, 0.09, 0.25]} rotation-z={Math.PI / 2} castShadow>
-            <cylinderGeometry args={[0.09, 0.09, 0.9, 14]} />
-            <Mat c="#bfae74" rough={1} />
-          </mesh>
-        </>
-      )
-    case 'doll':
-      return (
-        <group position-y={0.04} rotation-x={-1.2}>
-          <mesh position-y={0.1} castShadow>
-            <capsuleGeometry args={[0.04, 0.08, 4, 10]} />
-            <Mat c="#c9708f" rough={1} />
-          </mesh>
-          <mesh position-y={0.22} castShadow>
-            <sphereGeometry args={[0.05, 12, 10]} />
-            <Mat c="#e6cba8" rough={1} />
-          </mesh>
-        </group>
-      )
     case 'bundle':
       return (
         <>

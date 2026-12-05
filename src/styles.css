@@ -1153,3 +1153,57 @@ kbd {
     display: inline-block;
   }
 }
+
+/* ---------- captions for jumps in time and place, and the sprint button ---------- */
+
+.banner {
+  position: absolute;
+  top: 21%;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100vw - 32px);
+  text-align: center;
+  font-size: clamp(1.3rem, 4.2vw, 2.3rem);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75);
+  border-top: 2px solid rgba(255, 255, 255, 0.75);
+  border-bottom: 2px solid rgba(255, 255, 255, 0.75);
+  padding: 8px 20px;
+  pointer-events: none;
+  animation: caption 5.2s ease both;
+}
+
+@keyframes caption {
+  0% {
+    opacity: 0;
+    letter-spacing: 0.3em;
+  }
+  14%,
+  80% {
+    opacity: 1;
+    letter-spacing: 0.14em;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.sprint {
+  position: absolute;
+  right: 16px;
+  bottom: 22px;
+  font-size: 1.05rem;
+  padding: 16px 22px;
+  touch-action: none;
+  user-select: none;
+}
+
+.sprint:active {
+  background: var(--red);
+  box-shadow: 0 1px 0 #7d2c18;
+}

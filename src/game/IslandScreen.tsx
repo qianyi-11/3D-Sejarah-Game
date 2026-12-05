@@ -11,7 +11,6 @@ import {
   confine,
   ESTATE,
   HOUSE,
-  ITEMS,
   PLACES,
   POS,
   RAID_SOLDIERS,
@@ -24,8 +23,9 @@ import { LOW_QUALITY, rt, tap, ui } from './runtime'
 import { buildInteractables, marchPush, triggerNearby, type Interactable } from './story'
 import { Village } from './village'
 
-/** Jogging pace in metres per second. */
+/** Jogging pace in metres per second; sprinting (only when racing the curfew) is this much faster. */
 const SPEED = 4.6
+const SPRINT = 1.6
 const JUMP = 4.4
 const GRAVITY = 13
 
@@ -43,8 +43,9 @@ function Player() {
   const outfit = useGame((s) => s.outfit)
   const who = useGame((s) => s.character)
   const def = stepDef(step)
-  const lorryAtHome = step.startsWith('r_')
-  const colliders = useMemo(() => collidersFor(def.zone, lorryAtHome), [def.zone, lorryAtHome])
+  // a lorry stands at the old home on the morning of the move, and in the village for the rest of 1950
+  const lorry = def.zone === 'home' ? step.startsWith('r_') : def.year === '1950'
+  const colliders = useMemo(() => collidersFor(def.zone, lorry), [def.zone, lorry])
   const outside = def.outside ?? 0
   const stuck = useRef(0)
 
@@ -82,11 +83,12 @@ function Player() {
 
     const moving = vx !== 0 || vz !== 0
     const shoved = rt.push.lengthSq() > 0.01
+    const pace = SPEED * (step === 'v_curfew' && (rt.keys.has('shift') || rt.sprint) ? SPRINT : 1)
     if (moving || shoved) {
       const ox = rt.pos.x
       const oz = rt.pos.z
-      rt.pos.x += (vx * SPEED + rt.push.x) * dt
-      rt.pos.z += (vz * SPEED + rt.push.z) * dt
+      rt.pos.x += (vx * pace + rt.push.x) * dt
+      rt.pos.z += (vz * pace + rt.push.z) * dt
       for (const c of colliders.circles) {
         const dx = rt.pos.x - c.x
         const dz = rt.pos.z - c.z
@@ -114,7 +116,7 @@ function Player() {
       }
       confine(def.zone, rt.pos, outside, ox)
       // Walking into a wall towards a tapped spot: give up instead of jogging on the spot.
-      if (rt.target && Math.hypot(rt.pos.x - ox, rt.pos.z - oz) < SPEED * dt * 0.3) {
+      if (rt.target && Math.hypot(rt.pos.x - ox, rt.pos.z - oz) < pace * dt * 0.3) {
         stuck.current += dt
         if (stuck.current > 0.4) {
           rt.target = null
@@ -123,7 +125,7 @@ function Player() {
       } else stuck.current = 0
       if (moving) {
         rt.facing = Math.atan2(vx, vz)
-        gait.current.phase += dt * SPEED * 2.1
+        gait.current.phase += dt * pace * 2.1
       }
     }
     rt.push.multiplyScalar(Math.exp(-dt * 7))
@@ -169,6 +171,14 @@ function CameraRig() {
     if (cam.fov !== fov) {
       cam.fov = fov
       cam.updateProjectionMatrix()
+    }
+
+    if (useGame.getState().cine === 'chop') {
+      // a close shot across the ration counter while the clerk stamps the card
+      camera.position.set(VPOS.clerk[0] + 1.25, 1.95, VPOS.clerk[1] + 2.2)
+      camera.lookAt(VPOS.clerk[0] + 0.05, 1.2, VPOS.clerk[1] + 0.6)
+      eye.current.copy(camera.position)
+      return
     }
 
     // swing back behind the player while they walk, unless they just looked around themselves
@@ -235,12 +245,11 @@ function escortSpot(sideways: number): readonly [number, number] {
 
 function HomeScene() {
   const step = useGame((s) => s.step)
-  const inventory = useGame((s) => s.inventory)
   const latex = useGame((s) => s.latex)
   const night = step === 'p_night'
   const raid = step.startsWith('r_')
   const march = step === 'r_march'
-  const morning = step === 'p_morning' || step === 'p_end'
+  const morning = step === 'p_morning'
   const papaAt = raid ? POS.papaRaid : morning ? POS.papaHome : POS.papaEstate
   const who = useGame((s) => s.character)
   const family = CAST[who]
@@ -302,8 +311,7 @@ function HomeScene() {
         </>
       )}
 
-      {step === 'r_pack' &&
-        ITEMS.filter((i) => !inventory.includes(i.id)).map((i) => <ItemModel key={i.id} id={`item:${i.id}`} shape={i.id} x={i.x} z={i.z} />)}
+      {step === 'r_pack' && <ItemModel id="luggage" shape="bundle" x={POS.luggage[0]} z={POS.luggage[1]} />}
     </>
   )
 }
@@ -386,6 +394,9 @@ function VillageScene() {
   const y1950 = def.year === '1950'
   const older = def.year === '1960'
   const atGate = step === 'v_gate' || step === 'v_friends'
+  // on arrival the father is still by the lorry, where he speaks to the player
+  const papaByGate = atGate || step === 'v_arrive'
+  const cine = useGame((s) => s.cine)
 
   const who = useGame((s) => s.character)
   const family = CAST[who]
@@ -398,17 +409,17 @@ function VillageScene() {
 
   return (
     <>
-      <Village night={night} year={def.year} gateOpen={(def.outside ?? 0) > 0} sign={family.gateSign} />
+      <Village night={night} lit={night || def.mood === 'dusk'} year={def.year} gateOpen={(def.outside ?? 0) > 0} sign={family.gateSign} />
       {y1950 && <Truck x={PLACES.lorry.x} z={PLACES.lorry.z} />}
 
       {/* the family */}
       {step === 'v_curfew' ? (
-        <Walker from={[VPOS.curfewStart[0] - 1.5, VPOS.curfewStart[1] + 1]} goal={() => [rt.pos.x - 1.2, rt.pos.z + 1.1]} speed={4.9} {...papa} />
+        <Walker from={[VPOS.curfewStart[0] - 1.5, VPOS.curfewStart[1] + 1]} goal={() => [rt.pos.x - 1.2, rt.pos.z + 1.1]} speed={SPEED * SPRINT + 0.4} {...papa} />
       ) : (
         <Person
           id={atGate ? undefined : 'papa'}
-          at={atGate ? VPOS.papaGate : night ? [VPOS.leaflet[0] + 1.6, VPOS.leaflet[1] + 1] : VPOS.papaHome}
-          rot={atGate ? -1.2 : 2.6}
+          at={papaByGate ? VPOS.papaGate : night ? [VPOS.leaflet[0] + 1.6, VPOS.leaflet[1] + 1] : VPOS.papaHome}
+          rot={papaByGate ? -1.2 : 2.6}
           {...papa}
         />
       )}
@@ -438,7 +449,10 @@ function VillageScene() {
           hair={older ? '#8a8a88' : '#1f1812'}
         />
       )}
-      <Person id="clerk" at={VPOS.clerk} rot={0} shirt="#e3ddcc" pants="#4a4a52" skin="#c9966a" longSleeves />
+      {(night || def.mood === 'dusk' || cine === 'chop') && (
+        <pointLight position={[VPOS.clerk[0] + 0.5, 1.95, VPOS.clerk[1] + 1.25]} color="#ffd9a0" intensity={cine === 'chop' ? 14 : 8} distance={9} decay={1.6} />
+      )}
+      <Person id="clerk" at={VPOS.clerk} rot={0} stamp={cine === 'chop'} shirt="#e3ddcc" pants="#4a4a52" skin="#c9966a" longSleeves />
       <Person id="wong" at={VPOS.wong} rot={Math.PI} shirt="#d8d2c0" pants="#3a3a44" hair={older ? '#8a8a88' : '#2a221c'} />
       <Person id="cikgu" at={VPOS.cikgu} rot={-2.4} shirt="#f0ece0" pants="#30384a" longSleeves bun />
 
@@ -493,10 +507,11 @@ function VillageScene() {
 function Markers() {
   const step = useGame((s) => s.step)
   const latex = useGame((s) => s.latex)
-  const inventory = useGame((s) => s.inventory)
   const side = useGame((s) => s.side)
   const bundles = useGame((s) => s.bundles)
-  const list = useMemo(() => buildInteractables(useGame.getState()), [step, latex, inventory, side, bundles])
+  const list = useMemo(() => buildInteractables(useGame.getState()), [step, latex, side, bundles])
+  const cine = useGame((s) => s.cine)
+  if (cine) return null
   return (
     <>
       {list
@@ -595,7 +610,7 @@ function World() {
 
 export default function IslandScreen() {
   useEffect(() => {
-    const MOVE = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']
+    const MOVE = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift']
     const down = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase()
       const s = useGame.getState()

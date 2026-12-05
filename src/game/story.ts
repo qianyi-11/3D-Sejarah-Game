@@ -1,9 +1,9 @@
 import { Vector3 } from 'three'
-import { BAG_SIZE, CHARACTERS, isBlocked, stepDef, storyHooks, useGame, type DialogueDef, type GameState, type Line, type Step } from '../state/store'
+import { CHARACTERS, isBlocked, stepDef, storyHooks, useGame, type DialogueDef, type GameState, type Line, type Step } from '../state/store'
 import type { Vars } from '../i18n'
-import { BUNDLES, ITEMS, LATEX_TREES, PLACES, POS, VPOS } from './layout'
+import { BUNDLES, LATEX_TREES, PLACES, POS, VPOS } from './layout'
 import { rt } from './runtime'
-import { siren } from './sound'
+import { siren, thump } from './sound'
 
 /** Something in the world the player can walk up to and use during the current step. */
 export interface Interactable {
@@ -211,76 +211,33 @@ function mainStory(s: GameState): Interactable[] {
             lines: [say('ali', 'd.ali1'), say('ali', 'd.ali2')],
             onEnd: () => {
               reward(10, 'darurat')
-              go('p_end')
+              cut('r_wake')
             },
           }),
         ),
       ]
 
-    case 'r_pack': {
-      const items: Interactable[] = ITEMS.filter((i) => !s.inventory.includes(i.id)).map((i) => ({
-        id: `item:${i.id}`,
-        x: i.x,
-        z: i.z,
-        r: 1.3,
-        label: 'act.take',
-        vars: { item: `@item.${i.id}` },
-        kind: 'main',
-        marker: 0.8,
-        small: true,
-        run: () => g().pickItem(i.id),
-      }))
-      const full = s.inventory.length >= BAG_SIZE
-      const ready = person(
-        'mama',
-        POS.mama,
-        () => {
-          if (g().inventory.length >= BAG_SIZE) return go('r_march')
-          talk({
-            lines: [say('mama', 'd.confirm')],
-            choices: [
-              { label: 'c.no', then: () => {} },
-              { label: 'c.yes', then: () => go('r_march') },
-            ],
-          })
+    case 'r_pack':
+      // one bundle is all the family takes
+      return [
+        {
+          id: 'luggage',
+          x: POS.luggage[0],
+          z: POS.luggage[1],
+          r: 1.5,
+          label: 'act.pick',
+          kind: 'main',
+          marker: 1.1,
+          run: () => {
+            g().showToast('toast.luggage')
+            go('r_march')
+          },
         },
-        full ? 'main' : 'talk',
-        'act.ready',
-      )
-      return [...items, ready]
-    }
+      ]
 
     case 'r_march':
-      return [
-        spot(
-          'truck',
-          POS.board,
-          2.3,
-          () => talk({ lines: [say('mei', 'd.board1'), say('mama', 'd.board2'), say('', 'd.board3')], onEnd: () => cut('r_ride') }),
-          2.3,
-        ),
-      ]
-
-    case 'v_home':
-      return [
-        person('mama', VPOS.mamaHome, () => {
-          const took = ITEMS.find((i) => s.inventory.includes(i.id))
-          const left = ITEMS.find((i) => !s.inventory.includes(i.id))
-          const lines = [say('mama', 'd.home1')]
-          if (took) lines.push(say('', `res.${took.id}.t`))
-          if (left) lines.push(say('', `res.${left.id}.l`))
-          lines.push(say('papa', 'd.home2'))
-          talk({
-            lines,
-            onEnd: () => {
-              // each child's father has a different part in guarding the fence
-              const own = s.character === 'amin' ? ['homeguard'] : s.character === 'ravi' ? ['poliskhas'] : []
-              reward(20, 'briggs', 'kampungbaru', ...own)
-              go('v_register')
-            },
-          })
-        }),
-      ]
+      // straight onto the lorry, and on to the New Village
+      return [spot('truck', POS.board, 2.3, () => cut('v_arrive'), 2.3)]
 
     case 'v_register':
       return [
@@ -299,11 +256,17 @@ function mainStory(s: GameState): Interactable[] {
       return [
         person('clerk', VPOS.clerk, () =>
           talk({
-            lines: [say('clerk', 'd.ration1'), say('clerk', 'd.ration2'), say('', 'd.ration3')],
-            onEnd: () => {
-              reward(20, 'catuan')
-              go('v_evening')
-            },
+            lines: [say('clerk', 'd.ration1')],
+            onEnd: () =>
+              stampShot(() =>
+                talk({
+                  lines: [say('clerk', 'd.ration2')],
+                  onEnd: () => {
+                    reward(20, 'catuan')
+                    go('v_evening')
+                  },
+                }),
+              ),
           }),
         ),
       ]
@@ -394,7 +357,8 @@ function mainStory(s: GameState): Interactable[] {
             VPOS.leaflet,
             () =>
               talk({
-                lines: [say('', 'd.leaf1'), say('papa', 'd.leaf2'), say('papa', 'd.leaf3')],
+                // the leaflet speaks for itself; the history card that follows names what it is
+                lines: [say('', 'd.leaf1')],
                 onEnd: () => {
                   reward(20, 'perangsaraf')
                   cut('y_1955')
@@ -454,8 +418,6 @@ export function buildInteractables(s: GameState): Interactable[] {
 
 /* ---------- scripted moments ---------- */
 
-/** Lines the soldiers bark as packing time runs down, keyed by seconds left. */
-const SHOUTS: Record<number, string> = { 45: 'shout.1', 30: 'shout.2', 15: 'shout.3', 6: 'shout.4' }
 const PUSHES = ['push.1', 'push.2', 'push.3']
 let pushCount = 0
 
@@ -475,14 +437,11 @@ export function marchPush() {
 
 /** Called once a second while a step's countdown runs. */
 export function onTick(step: Step, left: number) {
-  if (step === 'r_pack' && SHOUTS[left]) g().showToast(SHOUTS[left])
   if (step === 'v_curfew' && left === 8) g().showToast('toast.gateclosing')
 }
 
 export function onTimeUp(step: Step) {
-  if (step === 'r_pack') {
-    talk({ lines: [say('soldier', 'd.timeup')], onEnd: () => go('r_march') })
-  } else if (step === 'v_curfew') {
+  if (step === 'v_curfew') {
     siren(false)
     talk({
       lines: [say('guard', 'd.curfew.caught1'), say('guard', 'd.curfew.caught2'), say('', 'd.curfew.caught3')],
@@ -492,6 +451,16 @@ export function onTimeUp(step: Step) {
       },
     })
   }
+}
+
+/** The ration clerk stamps the family's card: a short close shot, then `then` carries on. */
+function stampShot(then: () => void) {
+  useGame.setState({ cine: 'chop', nearby: null })
+  for (const ms of [420, 780, 1140]) setTimeout(thump, ms)
+  setTimeout(() => {
+    useGame.setState({ cine: null })
+    if (g().step === 'v_ration' && g().screen === 'island') then()
+  }, 2000)
 }
 
 /** Runs `fn` shortly after a step begins, unless the story has already moved on. */
@@ -506,10 +475,27 @@ storyHooks.onEnter = (step) => {
   siren(false)
   switch (step) {
     case 'r_wake':
+      g().showBanner('banner.later')
       soon(step, 900, () =>
         talk({
-          lines: [say('soldier', 'd.raid1'), say('papa', 'd.raid2'), say('officer', 'd.officer1'), say('officer', 'd.officer2'), say('mama', 'd.mama4')],
+          lines: [say('soldier', 'd.raid1'), say('papa', 'd.raid2'), say('officer', 'd.officer1'), say('officer', 'd.officer2')],
           onEnd: () => go('r_pack'),
+        }),
+      )
+      break
+    case 'v_arrive':
+      g().showBanner('banner.village')
+      soon(step, 1500, () =>
+        talk({
+          lines: [say('papa', 'd.arrive')],
+          onEnd: () => {
+            const s = g()
+            // each child's father has a different part in guarding the fence
+            const own = s.character === 'amin' ? ['homeguard'] : s.character === 'ravi' ? ['poliskhas'] : []
+            // continuing from this checkpoint replays the line, but the XP is given only once
+            reward(s.cards.includes('briggs') ? 0 : 20, 'briggs', 'kampungbaru', ...own)
+            go('v_register')
+          },
         }),
       )
       break

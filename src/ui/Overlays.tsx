@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { ALL_CARDS, OUTFIT_PRICE, OUTFITS, stepDef, useGame, type Step } from '../state/store'
 import { useT } from '../i18n'
 import { QUIZ_LENGTH } from '../game/story'
@@ -40,9 +39,6 @@ export function DialogueBox() {
 
 const TITLES: Partial<Record<Step, { title: string; body: string; hint?: string; btn: string; next: Step; fade?: boolean; year?: boolean }>> = {
   p_intro: { title: 't.p_intro.title', body: 't.p_intro.body', hint: 'hint.move', btn: 'ui.start', next: 'p_talk_papa', year: true },
-  p_end: { title: 't.p_end.title', body: 't.p_end.body', btn: 'ui.next', next: 'r_intro', fade: true },
-  r_intro: { title: 't.r_intro.title', body: 't.r_intro.body', btn: 'ui.start', next: 'r_wake', year: true },
-  v_arrive: { title: 't.v_arrive.title', body: 't.v_arrive.body', hint: 'hint.free', btn: 'ui.start', next: 'v_home', year: true },
   y_1955: { title: 't.y_1955.title', body: 't.y_1955.body', btn: 'ui.start', next: 'y_radio', year: true },
   y_1960: { title: 't.y_1960.title', body: 't.y_1960.body', btn: 'ui.start', next: 'y_gate', year: true },
 }
@@ -65,28 +61,6 @@ export function TitleCard({ step }: { step: Step }) {
         {c.hint && <p className="hint">💡 {t(c.hint)}</p>}
         <button className="btn" onClick={go}>
           {t(c.btn)}
-        </button>
-      </div>
-    </div>
-  )
-}
-
-/** The lorry ride from the old home to the New Village. */
-export function RideCard() {
-  const t = useT()
-  const [page, setPage] = useState(0)
-  const pages = ['ride.1', 'ride.2', 'ride.3']
-  const next = () => {
-    if (page < pages.length - 1) setPage(page + 1)
-    else useGame.getState().fadeTo(() => useGame.getState().setStep('v_arrive'))
-  }
-  return (
-    <div className="backdrop dark">
-      <div className="card ending" key={page}>
-        <div className="scene-emoji">{['🚚', '🏚️', '🚧'][page]}</div>
-        <p className="story">{t(pages[page])}</p>
-        <button className="btn" onClick={next}>
-          {t('ui.next')}
         </button>
       </div>
     </div>

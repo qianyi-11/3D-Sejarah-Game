@@ -22,7 +22,7 @@ export interface StepDef {
   /** Where the player is put when the step begins: x, z, facing. */
   start?: readonly [number, number, number]
   /** A full-screen card shown instead of play. */
-  overlay?: 'title' | 'ride' | 'end'
+  overlay?: 'title' | 'end'
   /** Countdown in seconds. */
   timer?: number
   /** Progress is saved here; "Continue" resumes from the latest one reached. */
@@ -45,23 +45,19 @@ export const STEPS = {
   p_bring_mama: { zone: 'home', mood: 'dusk', year: '1948', objective: 'obj.p_bring_mama' },
   p_night: { zone: 'home', mood: 'night', year: '1948', objective: 'obj.p_night', start: [0.5, 2.6, -1.74] },
   p_morning: { zone: 'home', mood: 'day', year: '1948', objective: 'obj.p_morning', start: [0.5, 2.6, -0.38] },
-  p_end: { zone: 'home', mood: 'day', year: '1948', overlay: 'title' },
   // 1950: the morning the soldiers come
-  r_intro: { zone: 'home', mood: 'dawn', year: '1950', overlay: 'title', start: [0.8, 2.2, 0.2], checkpoint: true },
-  r_wake: { zone: 'home', mood: 'dawn', year: '1950', objective: 'obj.r_wake' },
-  r_pack: { zone: 'home', mood: 'dawn', year: '1950', objective: 'obj.r_pack', timer: 60 },
+  r_wake: { zone: 'home', mood: 'dawn', year: '1950', objective: 'obj.r_wake', start: [0.8, 2.2, 0.2], checkpoint: true },
+  r_pack: { zone: 'home', mood: 'dawn', year: '1950', objective: 'obj.r_pack' },
   r_march: { zone: 'home', mood: 'dawn', year: '1950', objective: 'obj.r_march' },
-  r_ride: { zone: 'home', mood: 'dawn', year: '1950', overlay: 'ride' },
-  // 1950: the New Village
-  v_arrive: { zone: 'village', mood: 'morning', year: '1950', overlay: 'title', start: VPOS.arrive, checkpoint: true },
-  v_home: { zone: 'village', mood: 'morning', year: '1950', objective: 'obj.v_home', free: true },
-  v_register: { zone: 'village', mood: 'morning', year: '1950', objective: 'obj.v_register', free: true },
-  v_ration: { zone: 'village', mood: 'day', year: '1950', objective: 'obj.v_ration', free: true },
+  // 1950: the New Village. The lorry gets there late in the day.
+  v_arrive: { zone: 'village', mood: 'dusk', year: '1950', objective: 'obj.v_arrive', start: VPOS.arrive, checkpoint: true },
+  v_register: { zone: 'village', mood: 'dusk', year: '1950', objective: 'obj.v_register', free: true },
+  v_ration: { zone: 'village', mood: 'dusk', year: '1950', objective: 'obj.v_ration', free: true },
   v_evening: { zone: 'village', mood: 'dusk', year: '1950', objective: 'obj.v_evening', free: true },
   v_whisper: { zone: 'village', mood: 'dawn', year: '1950', objective: 'obj.v_whisper', start: atHome, checkpoint: true, free: true },
   v_gate: { zone: 'village', mood: 'morning', year: '1950', objective: 'obj.v_gate', free: true },
   v_friends: { zone: 'village', mood: 'morning', year: '1950', objective: 'obj.v_friends', outside: 9 },
-  v_curfew: { zone: 'village', mood: 'dusk', year: '1950', objective: 'obj.v_curfew', start: VPOS.curfewStart, outside: 54, timer: 26 },
+  v_curfew: { zone: 'village', mood: 'dusk', year: '1950', objective: 'obj.v_curfew', start: VPOS.curfewStart, outside: 54, timer: 18 },
   v_night: { zone: 'village', mood: 'night', year: '1950', objective: 'obj.v_night', start: atHome },
   // later years
   y_1955: { zone: 'village', mood: 'day', year: '1955', overlay: 'title', start: atHome, checkpoint: true },
@@ -104,7 +100,6 @@ export const ALL_CARDS = [
   'baling',
   'tamat',
 ]
-export const BAG_SIZE = 5
 export const OUTFIT_PRICE = 50
 export const OUTFITS = ['work', 'school', 'festive'] as const
 export type Outfit = (typeof OUTFITS)[number]
@@ -126,7 +121,6 @@ interface Save {
   side: SideState
   bundles: string[]
   smuggle: boolean | null
-  inventory: string[]
 }
 function load(): Partial<Save> {
   try {
@@ -146,6 +140,10 @@ export interface GameState extends Save {
   dialogue: { def: DialogueDef; index: number } | null
   nearby: string | null
   toast: { key: string; vars?: Vars; n: number } | null
+  /** A caption shown briefly at the top when the story jumps in time or place. */
+  banner: { key: string; n: number } | null
+  /** A short scripted camera shot; the player cannot move while it plays. */
+  cine: 'chop' | null
   fade: boolean
   journalOpen: boolean
   shopOpen: boolean
@@ -162,14 +160,13 @@ export interface GameState extends Save {
   unlockCard: (id: string) => void
   dismissCard: () => void
   collectLatex: (id: string) => void
-  pickItem: (id: string) => void
-  dropItem: (id: string) => void
   addXp: (n: number) => void
   buyOutfit: (o: Outfit) => void
   wear: (o: Outfit) => void
   setSide: (side: SideState) => void
   pickBundle: (id: string) => void
   showToast: (key: string, vars?: Vars) => void
+  showBanner: (key: string) => void
   fadeTo: (fn: () => void) => void
   setJournal: (open: boolean) => void
   setShop: (open: boolean) => void
@@ -181,17 +178,18 @@ export interface GameState extends Save {
 export const storyHooks: { onEnter: (step: Step) => void } = { onEnter: () => {} }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined
+let bannerTimer: ReturnType<typeof setTimeout> | undefined
 let toastCount = 0
 
 const isStep = (s: unknown): s is Step => typeof s === 'string' && s in STEPS
 
 export const useGame = create<GameState>((set, get) => {
   const persist = () => {
-    const { lang, character, completed, cards, checkpoint, finished, xp, outfit, owned, side, bundles, smuggle, inventory } = get()
+    const { lang, character, completed, cards, checkpoint, finished, xp, outfit, owned, side, bundles, smuggle } = get()
     try {
       localStorage.setItem(
         SAVE_KEY,
-        JSON.stringify({ lang, character, completed, cards, checkpoint, finished, xp, outfit, owned, side, bundles, smuggle, inventory } satisfies Save),
+        JSON.stringify({ lang, character, completed, cards, checkpoint, finished, xp, outfit, owned, side, bundles, smuggle } satisfies Save),
       )
     } catch {
       /* storage unavailable: the game still works, it just won't remember */
@@ -213,13 +211,14 @@ export const useGame = create<GameState>((set, get) => {
     side: saved.side ?? 'idle',
     bundles: Array.isArray(saved.bundles) ? saved.bundles : [],
     smuggle: saved.smuggle ?? null,
-    inventory: Array.isArray(saved.inventory) ? saved.inventory : [],
     cardQueue: [],
     latex: [],
     timeLeft: 0,
     dialogue: null,
     nearby: null,
     toast: null,
+    banner: null,
+    cine: null,
     fade: false,
     journalOpen: false,
     shopOpen: false,
@@ -231,22 +230,21 @@ export const useGame = create<GameState>((set, get) => {
     },
 
     enterIsland: (character) => {
-      set({ screen: 'island', dialogue: null, cardQueue: [], journalOpen: false, shopOpen: false, toast: null })
+      set({ screen: 'island', dialogue: null, cardQueue: [], journalOpen: false, shopOpen: false, toast: null, banner: null, cine: null })
       if (character) {
-        set({ character, finished: false, xp: 0, side: 'idle', bundles: [], smuggle: null, inventory: [], outfit: 'work', owned: ['work'], quizRight: 0 })
+        set({ character, finished: false, xp: 0, side: 'idle', bundles: [], smuggle: null, outfit: 'work', owned: ['work'], quizRight: 0 })
       }
       get().setStep(character ? 'p_intro' : get().checkpoint)
     },
 
     exitToHub: () =>
-      set({ screen: 'hub', dialogue: null, cardQueue: [], journalOpen: false, shopOpen: false, toast: null, nearby: null }),
+      set({ screen: 'hub', dialogue: null, cardQueue: [], journalOpen: false, shopOpen: false, toast: null, banner: null, cine: null, nearby: null }),
 
     setStep: (step) => {
       const def = stepDef(step)
       if (def.start) placePlayer(def.start[0], def.start[1], def.start[2])
       const patch: Partial<GameState> = { step, nearby: null, timeLeft: def.timer ?? 0 }
       if (step === 'p_intro') patch.latex = []
-      if (step === 'r_pack') patch.inventory = []
       if (def.checkpoint) patch.checkpoint = step
       set(patch)
       if (def.checkpoint) persist()
@@ -293,22 +291,6 @@ export const useGame = create<GameState>((set, get) => {
       if (latex.length >= 3) get().setStep('p_bring_mama')
     },
 
-    pickItem: (id) => {
-      const { inventory } = get()
-      if (inventory.includes(id)) return
-      if (inventory.length >= BAG_SIZE) {
-        get().showToast('ui.bagfull')
-        return
-      }
-      set({ inventory: [...inventory, id], nearby: null })
-      get().showToast('toast.took', { item: `@item.${id}` })
-    },
-
-    dropItem: (id) => {
-      set((s) => ({ inventory: s.inventory.filter((i) => i !== id) }))
-      get().showToast('toast.dropped', { item: `@item.${id}` })
-    },
-
     addXp: (n) => {
       set((s) => ({ xp: s.xp + n }))
       get().showToast('toast.xp', { n })
@@ -348,6 +330,12 @@ export const useGame = create<GameState>((set, get) => {
       toastTimer = setTimeout(() => set({ toast: null }), 2800)
     },
 
+    showBanner: (key) => {
+      clearTimeout(bannerTimer)
+      set({ banner: { key, n: ++toastCount } })
+      bannerTimer = setTimeout(() => set({ banner: null }), 5200)
+    },
+
     fadeTo: (fn) => {
       if (get().fade) return
       set({ fade: true })
@@ -371,5 +359,5 @@ export const useGame = create<GameState>((set, get) => {
 
 /** True while the player should not be able to walk or interact. */
 export function isBlocked(s: GameState): boolean {
-  return !!s.dialogue || s.cardQueue.length > 0 || s.journalOpen || s.shopOpen || s.fade || !!stepDef(s.step).overlay
+  return !!s.dialogue || s.cardQueue.length > 0 || s.journalOpen || s.shopOpen || s.fade || !!s.cine || !!stepDef(s.step).overlay
 }
