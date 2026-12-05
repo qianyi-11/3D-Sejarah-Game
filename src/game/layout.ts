@@ -108,6 +108,8 @@ export const PLACES = {
   school: { x: 160, z: 33, w: 8, d: 4.6 },
   well: { x: 132.4, z: 13.6 },
   lorry: { x: 108.5, z: 12.6 },
+  /** The map table set up beside the police post on the day the families arrive. */
+  command: { x: 114.5, z: 5.7, w: 1.7, d: 1 },
   towers: [
     [103.2, -1.5],
     [166.5, 38.5],
@@ -122,6 +124,13 @@ export const VPOS = {
   mamaHome: [120.6, 14.6] as const,
   meiHome: [121.8, 13.6] as const,
   sergeant: [110.4, 4.95] as const,
+  /** Sir Harold Briggs, behind the map table, and the officer reporting to him. */
+  briggs: [114.4, 4.7] as const,
+  aide: [115.95, 5.5] as const,
+  /** Walking in here, in front of the police post, starts the scene that introduces Briggs. */
+  postSpot: [112, 7.2] as const,
+  /** Where the player stands when that scene ends: x, z, facing Briggs. */
+  briggsMark: [111.2, 6.9, 2.17] as const,
   clerk: [128, 3.9] as const,
   wong: [142.2, 16.5] as const,
   cikgu: [157.5, 29.6] as const,
@@ -137,6 +146,11 @@ export const VPOS = {
   radio: [144.7, 15.1] as const,
   child: [97, 9] as const,
 }
+
+/** The ration card lying on the ration centre's counter: x, y (the card's top face), z. */
+export const RATION_CARD = [PLACES.stall.x + 0.12, 1.071, PLACES.stall.z + PLACES.stall.d / 2 - 0.08] as const
+/** When, in seconds into the stamp shot, the stamp meets the card. */
+export const STAMP_LANDS = 1.3
 
 /** Set dressing in the village that the player cannot walk through: x, z (and facing where it matters). */
 export const SPOTS = {
@@ -193,6 +207,7 @@ const VILLAGE_RECTS: Rect[] = [
   box(PLACES.school.x, PLACES.school.z, PLACES.school.w + 0.3, PLACES.school.d + 0.3),
 ]
 const VILLAGE_LORRY = box(PLACES.lorry.x + 0.6, PLACES.lorry.z, 7.4, 2.6)
+const VILLAGE_COMMAND = box(PLACES.command.x, PLACES.command.z, PLACES.command.w + 0.1, PLACES.command.d + 0.1)
 const at = (p: readonly number[], r: number): Circle => ({ x: p[0], z: p[1], r })
 const VILLAGE_CIRCLES: Circle[] = [
   { x: PLACES.well.x, z: PLACES.well.z, r: 0.75 },
@@ -211,9 +226,17 @@ const VILLAGE_CIRCLES: Circle[] = [
   ...SPOTS.lamps.map((p) => at(p, 0.12)),
 ]
 
-/** `lorry` says whether an army lorry is parked in this scene; it is solid only while it is there. */
-export function collidersFor(zone: Zone, lorry: boolean): { rects: Rect[]; circles: Circle[] } {
-  if (zone === 'village') return { rects: lorry ? [...VILLAGE_RECTS, VILLAGE_LORRY] : VILLAGE_RECTS, circles: VILLAGE_CIRCLES }
+/**
+ * `lorry` says whether an army lorry is parked in this scene, and `command` whether the map table
+ * stands by the police post; each is solid only while it is there.
+ */
+export function collidersFor(zone: Zone, lorry: boolean, command = false): { rects: Rect[]; circles: Circle[] } {
+  if (zone === 'village') {
+    const rects = [...VILLAGE_RECTS]
+    if (lorry) rects.push(VILLAGE_LORRY)
+    if (command) rects.push(VILLAGE_COMMAND)
+    return { rects, circles: VILLAGE_CIRCLES }
+  }
   return { rects: lorry ? [...HOME_RECTS, TRUCK_RECT] : HOME_RECTS, circles: HOME_CIRCLES }
 }
 

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import Hub from './game/Hub'
 import IslandScreen from './game/IslandScreen'
 import { useGame } from './state/store'
+import { AiPanel } from './ui/AiHelper'
 
 export default function App() {
   const screen = useGame((s) => s.screen)
@@ -14,6 +15,7 @@ export default function App() {
     <>
       {screen === 'hub' ? <Hub /> : <IslandScreen />}
       <div className={'fade' + (fade ? ' on' : '')} />
+      <AiPanel />
     </>
   )
 }

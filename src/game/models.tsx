@@ -1,9 +1,13 @@
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { useMemo, useRef, type MutableRefObject } from 'react'
 import { DoubleSide, Shape, type Group, type MeshStandardMaterial } from 'three'
+import { MAX_CADENCE, MOVE_SPEED_MULTIPLIER, STRIDE } from './config'
+import { RiggedFigure, type ModelId } from './rigged'
 import { rt, tap } from './runtime'
 import { goInteract } from './story'
-import { photoMaterial } from './textures'
+import { cineTime } from './cinematics'
+import { STAMP_LANDS } from './layout'
+import { mapTex, photoMaterial, rationCardTex, stampMarkTex } from './textures'
 
 /* People and props. Built in code from simple shapes with real-world proportions
    (1 unit = 1 metre); buildings use photographed textures. */
@@ -18,8 +22,13 @@ export function tapTo(id: string, x: number, z: number) {
 
 /* ---------- people ---------- */
 
-export type Hat = 'straw' | 'cap' | 'songkok' | 'bush'
+export type Hat = 'straw' | 'cap' | 'songkok' | 'bush' | 'peaked'
 export interface Look {
+  /**
+   * A rigged 3D model to draw this person with (see rigged.tsx). The rest of the look describes
+   * the built figure shown while the model loads, or if its file is missing.
+   */
+  model?: ModelId
   shirt: string
   pants?: string
   skin?: string
@@ -39,6 +48,12 @@ export interface Look {
   sarong?: boolean
   /** A headscarf of this colour, worn over the hair and shoulders. */
   scarf?: string
+  /** A leather belt of this colour over the shirt. */
+  belt?: string
+  /** A uniform shirt: collar, buttons, chest pockets and shoulder straps. */
+  uniform?: boolean
+  /** Eyebrows of this colour and a mouth, for someone the camera comes close to. */
+  brows?: string
 }
 
 export interface Gait {
@@ -51,8 +66,18 @@ export interface Gait {
 const CAP = 5
 const RADIAL = 12
 
-/** A jointed human figure about 1.7 m tall, facing +z. */
-export function Figure({ look, gait, stamping }: { look: Look; gait?: MutableRefObject<Gait>; stamping?: boolean }) {
+/** A person about 1.7 m tall, facing +z: a rigged model where the look names one, otherwise built from shapes. */
+export function Figure({ look, gait, pose }: { look: Look; gait?: MutableRefObject<Gait>; pose?: () => string | null }) {
+  if (!look.model) return <BuiltFigure look={look} gait={gait} />
+  return (
+    <RiggedFigure model={look.model} gait={gait} pose={pose}>
+      <BuiltFigure look={look} gait={gait} />
+    </RiggedFigure>
+  )
+}
+
+/** A jointed human figure built from simple shapes. */
+function BuiltFigure({ look, gait }: { look: Look; gait?: MutableRefObject<Gait> }) {
   const { shirt, pants = '#3a3f4a', skin = '#d9a77e', hair = '#1f1812', shoes = '#2a221c', hat, hatColor = '#cdb874' } = look
   const body = useRef<Group>(null!)
   const legL = useRef<Group>(null!)
@@ -79,11 +104,6 @@ export function Figure({ look, gait, stamping }: { look: Look; gait?: MutableRef
     armR.current.rotation.x = -s * 0.5 * amp - breathe * 0.02
     elbowL.current.rotation.x = -(0.12 + 0.55 * amp)
     elbowR.current.rotation.x = -(0.12 + 0.55 * amp)
-    if (stamping) {
-      // one arm reaches forward and comes down again and again, as when stamping papers on a counter
-      armR.current.rotation.x = -(0.72 + 0.5 * Math.abs(Math.sin(clock.elapsedTime * 8.7)))
-      elbowR.current.rotation.x = -0.95
-    }
     body.current.position.y = Math.abs(Math.cos(ph)) * 0.035 * amp
     body.current.rotation.x = 0.07 * amp
   })
@@ -160,6 +180,43 @@ export function Figure({ look, gait, stamping }: { look: Look; gait?: MutableRef
             <meshStandardMaterial color="#3b3a3c" roughness={0.9} />
           </mesh>
         ))}
+      {look.uniform && (
+        <>
+          {[-1, 1].map((sx) => (
+            <group key={sx}>
+              {/* collar point, chest pocket with its flap, shoulder strap */}
+              <mesh position={[sx * 0.048, 1.452, 0.088]} rotation={[0.5, 0, sx * -0.55]}>
+                <boxGeometry args={[0.075, 0.016, 0.06]} />
+                <meshStandardMaterial color={shirt} roughness={0.9} />
+              </mesh>
+              <mesh position={[sx * 0.09, 1.285, 0.104]} rotation-y={sx * 0.42}>
+                <boxGeometry args={[0.082, 0.085, 0.012]} />
+                <meshStandardMaterial color={shirt} roughness={0.98} />
+              </mesh>
+              <mesh position={[sx * 0.09, 1.322, 0.109]} rotation-y={sx * 0.42}>
+                <boxGeometry args={[0.088, 0.026, 0.012]} />
+                <meshStandardMaterial color="#6f6848" roughness={0.9} />
+              </mesh>
+              <mesh position={[sx * 0.165, 1.452, 0]} rotation-z={sx * -0.2}>
+                <boxGeometry args={[0.1, 0.014, 0.052]} />
+                <meshStandardMaterial color="#6f6848" roughness={0.9} />
+              </mesh>
+            </group>
+          ))}
+          {[1.385, 1.3, 1.215, 1.13].map((y) => (
+            <mesh key={y} position={[0, y, 0.122 - Math.abs(y - 1.25) * 0.06]}>
+              <sphereGeometry args={[0.0095, 8, 6]} />
+              <meshStandardMaterial color="#b9974a" roughness={0.35} metalness={0.7} />
+            </mesh>
+          ))}
+        </>
+      )}
+      {look.belt && (
+        <mesh position-y={1.03} scale={[1.14, 1, 0.77]}>
+          <cylinderGeometry args={[0.172, 0.174, 0.05, 14]} />
+          <meshStandardMaterial color={look.belt} roughness={0.55} />
+        </mesh>
+      )}
       {look.rifle && (
         <group position={[0.06, 1.2, -0.17]} rotation-z={0.5}>
           <mesh castShadow>
@@ -204,6 +261,20 @@ export function Figure({ look, gait, stamping }: { look: Look; gait?: MutableRef
         <sphereGeometry args={[0.02, 8, 6]} />
         {flesh}
       </mesh>
+      {look.brows && (
+        <>
+          {[-1, 1].map((sx) => (
+            <mesh key={sx} position={[sx * 0.039, 1.672, 0.096]} rotation={[0.25, 0, sx * -0.14]}>
+              <boxGeometry args={[0.034, 0.008, 0.012]} />
+              <meshStandardMaterial color={look.brows} roughness={0.9} />
+            </mesh>
+          ))}
+          <mesh position={[0, 1.578, 0.096]}>
+            <boxGeometry args={[0.04, 0.006, 0.012]} />
+            <meshStandardMaterial color="#8a5648" roughness={0.8} />
+          </mesh>
+        </>
+      )}
       {look.bun && (
         <mesh position={[0, 1.7, -0.11]}>
           <sphereGeometry args={[0.05, 10, 8]} />
@@ -240,6 +311,23 @@ export function Figure({ look, gait, stamping }: { look: Look; gait?: MutableRef
           </mesh>
         </>
       )}
+      {hat === 'peaked' && (
+        <>
+          {/* an officer's cap: a band, a wide flat crown and a dark peak */}
+          <mesh position-y={1.748}>
+            <cylinderGeometry args={[0.114, 0.108, 0.05, 18]} />
+            <meshStandardMaterial color="#3d3626" roughness={0.9} />
+          </mesh>
+          <mesh position={[0, 1.798, -0.004]} rotation-x={-0.1} castShadow>
+            <cylinderGeometry args={[0.152, 0.118, 0.055, 20]} />
+            <meshStandardMaterial color={hatColor} roughness={0.95} />
+          </mesh>
+          <mesh position={[0, 1.73, 0.116]} rotation-x={0.3}>
+            <cylinderGeometry args={[0.094, 0.094, 0.012, 14, 1, false, -Math.PI / 2, Math.PI]} />
+            <meshStandardMaterial color="#1b1712" roughness={0.45} />
+          </mesh>
+        </>
+      )}
       {hat === 'songkok' && (
         <mesh position-y={1.76}>
           <cylinderGeometry args={[0.1, 0.108, 0.09, 16]} />
@@ -250,32 +338,48 @@ export function Figure({ look, gait, stamping }: { look: Look; gait?: MutableRef
   )
 }
 
-/** A character standing in the world. They turn to face the player when the player comes close. */
+/**
+ * A character standing in the world. They turn to face the player when the player comes close,
+ * unless `aim` gives them somewhere else to look for the moment (as in a cut-scene).
+ */
 export function Person({
   at,
   rot = 0,
   scale = 1,
   id,
-  stamp,
+  aim,
+  pose,
   ...look
-}: Look & { at: readonly number[]; rot?: number; scale?: number; id?: string; stamp?: boolean }) {
+}: Look & {
+  at: readonly number[]
+  rot?: number
+  scale?: number
+  id?: string
+  aim?: () => number | null
+  /** For a rigged model with its own animations: the name of one to play for the moment, or null. */
+  pose?: () => string | null
+}) {
   const ref = useRef<Group>(null!)
   useFrame((_, dt) => {
     const dx = rt.pos.x - at[0]
     const dz = rt.pos.z - at[1]
-    const goal = Math.hypot(dx, dz) < 5 ? Math.atan2(dx, dz) : rot
+    const held = aim ? aim() : null
+    const goal = held !== null ? held : Math.hypot(dx, dz) < 5 ? Math.atan2(dx, dz) : rot
     let turn = goal - ref.current.rotation.y
     turn = Math.atan2(Math.sin(turn), Math.cos(turn))
     ref.current.rotation.y += turn * Math.min(1, dt * 4)
   })
   return (
     <group ref={ref} position={[at[0], 0, at[1]]} rotation-y={rot} scale={scale} onPointerDown={id ? tapTo(id, at[0], at[1]) : undefined}>
-      <Figure look={look} stamping={stamp} />
+      <Figure look={look} pose={pose} />
     </group>
   )
 }
 
-/** Someone who walks: every frame they head for wherever `goal` says, and their legs keep time. */
+/**
+ * Someone who walks: every frame they head for wherever `goal` says, and their legs keep time.
+ * `speed` is given at the original pace; like the player's, it is scaled by the game's speed multiplier.
+ */
 export function Walker({
   from,
   goal,
@@ -294,10 +398,10 @@ export function Walker({
     const d = Math.hypot(dx, dz)
     const moving = d > 0.25
     if (moving) {
-      const step = Math.min(d, speed * dt)
+      const step = Math.min(d, speed * MOVE_SPEED_MULTIPLIER * dt)
       pos.current.x += (dx / d) * step
       pos.current.z += (dz / d) * step
-      gait.current.phase += step * 2.1
+      gait.current.phase += Math.min(MAX_CADENCE * dt, step * STRIDE)
       let turn = Math.atan2(dx, dz) - ref.current.rotation.y
       turn = Math.atan2(Math.sin(turn), Math.cos(turn))
       ref.current.rotation.y += turn * Math.min(1, dt * 9)
@@ -308,6 +412,113 @@ export function Walker({
   return (
     <group ref={ref} position={[from[0], 0, from[1]]} scale={scale}>
       <Figure look={look} gait={gait} />
+    </group>
+  )
+}
+
+const ease = (k: number) => {
+  const c = Math.min(1, Math.max(0, k))
+  return c * c * (3 - 2 * c)
+}
+
+/**
+ * The ration card on the counter and the rubber stamp beside it. During the stamp shot the stamp
+ * lifts off its ink pad, comes down on the card once and goes back, leaving its red mark; nobody's
+ * hand is shown. `due` is true while the card is waiting to be stamped (or has just been), and
+ * `stamped` keeps the mark on the card afterwards.
+ */
+export function RationStamp({ x, y, z, stamped, due }: { x: number; y: number; z: number; stamped: boolean; due: boolean }) {
+  const card = useMemo(() => rationCardTex(), [])
+  const mark = useMemo(() => stampMarkTex(), [])
+  const tool = useRef<Group>(null!)
+  const ink = useRef<MeshStandardMaterial>(null!)
+  const pressed = useRef(false)
+  // positions on the card, in metres from its centre: where the stamp rests, hovers and lands
+  const REST = [-0.339, 0.02, -0.031] as const
+  const SPOT = [0.035, 0, 0.045] as const
+  const HOVER = 0.13
+
+  useFrame(() => {
+    const t = cineTime('chop')
+    let px: number = REST[0]
+    let py: number = REST[1]
+    let pz: number = REST[2]
+    if (t >= 0) {
+      // out over the card, down, a moment's pressure, up, and back to the pad
+      const over = ease((t - 0.85) / 0.3) - ease((t - 1.85) / 0.35)
+      const down = ease((t - 1.15) / (STAMP_LANDS - 1.15)) - ease((t - 1.6) / 0.25)
+      px = REST[0] + (SPOT[0] - REST[0]) * over
+      pz = REST[2] + (SPOT[2] - REST[2]) * over
+      py = REST[1] + (HOVER - REST[1]) * over * (1 - down) + (0.0015 - REST[1]) * over * down
+      if (t >= STAMP_LANDS) pressed.current = true
+    }
+    if (!due) pressed.current = false
+    tool.current.position.set(px, py, pz)
+    ink.current.opacity = stamped || pressed.current ? 0.92 : 0
+  })
+
+  return (
+    <group position={[x, y, z]} rotation-y={0.15}>
+      <mesh position-y={0.0015} rotation-x={-Math.PI / 2} receiveShadow>
+        <planeGeometry args={[0.2, 0.28]} />
+        <meshStandardMaterial map={card} roughness={0.95} />
+      </mesh>
+      <mesh position={[SPOT[0], 0.0024, SPOT[2]]} rotation={[-Math.PI / 2, 0, 0.09]}>
+        <planeGeometry args={[0.1, 0.047]} />
+        <meshStandardMaterial ref={ink} map={mark} transparent opacity={0} depthWrite={false} roughness={0.9} />
+      </mesh>
+      {/* the stamp: a rubber face under a wooden block, with a turned handle */}
+      <group ref={tool} position={[REST[0], REST[1], REST[2]]} rotation-y={0.09}>
+        <mesh position-y={0.004}>
+          <boxGeometry args={[0.1, 0.008, 0.047]} />
+          <meshStandardMaterial color="#7a1c16" roughness={0.8} />
+        </mesh>
+        <mesh position-y={0.02} castShadow>
+          <boxGeometry args={[0.108, 0.026, 0.054]} />
+          <meshStandardMaterial color="#5a3d26" roughness={0.6} />
+        </mesh>
+        <mesh position-y={0.052} castShadow>
+          <cylinderGeometry args={[0.012, 0.016, 0.042, 12]} />
+          <meshStandardMaterial color="#6b4a2e" roughness={0.5} />
+        </mesh>
+        <mesh position-y={0.086} scale={[1, 0.8, 1]} castShadow>
+          <sphereGeometry args={[0.023, 14, 10]} />
+          <meshStandardMaterial color="#6b4a2e" roughness={0.45} />
+        </mesh>
+      </group>
+    </group>
+  )
+}
+
+/** A trestle table with a map of Malaya spread on it, a rolled chart and a pencil. */
+export function MapTable({ x, z, w, d }: { x: number; z: number; w: number; d: number }) {
+  const map = useMemo(() => mapTex(), [])
+  const wood = useMemo(() => photoMaterial('weathered_brown_planks', 1, 0.5, { color: '#a08a70' }), [])
+  return (
+    <group position={[x, 0, z]}>
+      <mesh position-y={0.795} material={wood} castShadow receiveShadow>
+        <boxGeometry args={[w, 0.05, d]} />
+      </mesh>
+      {[-1, 1].map((sx) =>
+        [-1, 1].map((sz) => (
+          <mesh key={`${sx}${sz}`} position={[sx * (w / 2 - 0.1), 0.39, sz * (d / 2 - 0.1)]} rotation-z={sx * 0.06} castShadow>
+            <boxGeometry args={[0.07, 0.78, 0.07]} />
+            <meshStandardMaterial color="#5a4632" roughness={0.9} />
+          </mesh>
+        )),
+      )}
+      <mesh position={[-0.12, 0.824, 0]} rotation={[-Math.PI / 2, 0, 0.05]} receiveShadow>
+        <planeGeometry args={[1.18, 0.83]} />
+        <meshStandardMaterial map={map} roughness={0.95} />
+      </mesh>
+      <mesh position={[0.66, 0.85, -0.12]} rotation={[Math.PI / 2, 0, 0.25]} castShadow>
+        <cylinderGeometry args={[0.03, 0.03, 0.62, 10]} />
+        <meshStandardMaterial color="#d8cfae" roughness={0.9} />
+      </mesh>
+      <mesh position={[0.3, 0.832, 0.3]} rotation={[Math.PI / 2, 0, 1.1]}>
+        <cylinderGeometry args={[0.006, 0.006, 0.17, 6]} />
+        <meshStandardMaterial color="#b3261c" roughness={0.6} />
+      </mesh>
     </group>
   )
 }

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { ALL_CARDS, isBlocked, stepDef, useGame } from '../state/store'
+import { ALL_CARDS, ALL_FIGURES, isBlocked, stepDef, useGame } from '../state/store'
 import { useT } from '../i18n'
 import { ESTATE, FAMILY_HOUSE, HOUSE, HOUSE_SIZE, HOUSES, PLACES, ROAD_Z, VILLAGE } from '../game/layout'
 import { rt, ui } from '../game/runtime'
 import { buildInteractables, onTick, onTimeUp } from '../game/story'
+import { AiButton } from './AiHelper'
+import { CinematicOverlay, FoundNotice } from './Cinematic'
 import LangToggle from './LangToggle'
 import { CardPopup, DialogueBox, EndScreen, Journal, Shop, TitleCard } from './Overlays'
 
@@ -136,6 +138,7 @@ export default function Hud() {
   const nearby = useGame((s) => s.nearby)
   const dialogue = useGame((s) => s.dialogue)
   const cards = useGame((s) => s.cards)
+  const figures = useGame((s) => s.figures)
   const cardQueue = useGame((s) => s.cardQueue)
   const journalOpen = useGame((s) => s.journalOpen)
   const shopOpen = useGame((s) => s.shopOpen)
@@ -149,7 +152,6 @@ export default function Hud() {
   const bundles = useGame((s) => s.bundles)
 
   const def = stepDef(step)
-  const racing = step === 'v_curfew'
   const overlay = !!def.overlay
 
   // A step's countdown pauses while a dialogue, card or menu is open.
@@ -174,21 +176,31 @@ export default function Hud() {
 
   return (
     <div className="ui">
-      <div className="topleft">
-        <button className="btn ghost small" onClick={() => useGame.getState().fadeTo(useGame.getState().exitToHub)} aria-label={t('ui.islands')}>
-          🏝️ <span className="wide-only">{t('ui.islands')}</span>
-        </button>
-        <span className="year">{def.year}</span>
-      </div>
-      <div className="topright">
-        <span className="xp" aria-label="XP">
-          ⭐ {xp} XP
-        </span>
-        <button className="btn ghost small" onClick={() => useGame.getState().setJournal(true)} aria-label={t('ui.journal')}>
-          📖 {cards.length}/{ALL_CARDS.length}
-        </button>
-        <LangToggle />
-      </div>
+      {/* a cut-scene clears the whole HUD away */}
+      {!cine && (
+        <>
+          <div className="topleft">
+            <button className="btn ghost small" onClick={() => useGame.getState().fadeTo(useGame.getState().exitToHub)} aria-label={t('ui.islands')}>
+              🏝️ <span className="wide-only">{t('ui.islands')}</span>
+            </button>
+            <span className="year">{def.year}</span>
+          </div>
+          <div className="topright">
+            <AiButton />
+            <span className="xp" aria-label="XP">
+              ⭐ {xp} XP
+            </span>
+            <button className="btn ghost small" onClick={() => useGame.getState().setJournal(true, 'cards')} aria-label={t('ui.journal')}>
+              📖 {cards.length}/{ALL_CARDS.length}
+            </button>
+            <button className="btn ghost small" onClick={() => useGame.getState().setJournal(true, 'figures')} aria-label={t('ui.figures')} title={t('ui.figures')}>
+              👤 <span className="wide-only">{t('ui.figures')} </span>
+              {figures.length}/{ALL_FIGURES.length}
+            </button>
+            <LangToggle />
+          </div>
+        </>
+      )}
 
       {!overlay && !cine && (
         <div className="tracker">
@@ -223,7 +235,7 @@ export default function Hud() {
         <span />
       </div>
 
-      {toast && (
+      {toast && !cine && (
         <div className="toast" key={toast.n}>
           {t(toast.key, toast.vars)}
         </div>
@@ -239,24 +251,14 @@ export default function Hud() {
         </div>
       )}
 
-      {racing && !dialogue && (
-        <button
-          className="btn sprint"
-          onPointerDown={() => (rt.sprint = true)}
-          onPointerUp={() => (rt.sprint = false)}
-          onPointerLeave={() => (rt.sprint = false)}
-          onPointerCancel={() => (rt.sprint = false)}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          🏃 {t('act.sprint')}
-        </button>
-      )}
-
-      {banner && (
+      {banner && !cine && (
         <div className="banner" key={banner.n}>
           {t(banner.key)}
         </div>
       )}
+
+      <CinematicOverlay />
+      {!cine && !overlay && <FoundNotice />}
 
       {dialogue && <DialogueBox />}
       {def.overlay === 'title' && <TitleCard step={step} key={step} />}

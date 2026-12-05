@@ -13,8 +13,6 @@ export const rt = {
   /** Direction the player faces: 0 looks south (+z), PI looks north. */
   facing: Math.PI,
   moving: false,
-  /** Held down on the touch "sprint" button (the keyboard uses Shift). */
-  sprint: false,
   /** A shove from someone else (metres per second), fading out quickly. */
   push: new Vector3(),
   /** Camera shake strength, fading out. */
