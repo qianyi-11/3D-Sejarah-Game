@@ -27,8 +27,8 @@ Built for the **Education, Skills & Employment** track.
 
 Sejarah is a must-pass subject: without a pass, a student does not receive the SPM certificate. Students still fail it in the thousands.
 
-- **5.6%** of SPM 2023 candidates failed Sejarah ([The Star, 4 June 2024](https://thestar.com.my/news/nation/2024/06/04/percentage-of-candidates-who-failed-bm-and-sejarah-down-compared-to-previous-year), citing the Deputy Education Minister).
-- **45,514** SPM 2021 candidates did not qualify for a certificate after failing Bahasa Melayu or Sejarah ([Bernama, 22 June 2022](https://www.bernama.com/en/general/news.php?id=2093660)). This figure covers both subjects together.
+- **5.0%** of SPM 2025 candidates failed Sejarah: one in every twenty. The figure comes from the Ministry of Education's results analysis report, as cited by [Sabah Media, 24 May 2026](https://sabahmedia.com/2026/05/24/spm-2025-mengapa-matematik-terus-menjadi-mimpi-ngeri-pelajar/).
+- **94.29%** of SPM 2025 candidates qualified for the certificate, the Education Director-General said ([Bernama via The Borneo Post, 31 March 2026](https://www.theborneopost.com/2026/03/31/education-dg-spm-2025-sees-record-results-more-candidates-get-certificate/)). That leaves almost 6 in 100 who did not.
 
 The subject is usually taught as names and dates to memorise from a thick textbook, about events that feel far away from a teenager's life today. We wanted students to remember the Emergency the way you remember something that happened to you.
 
@@ -59,6 +59,8 @@ Seven history cards, one for each topic, appear only after the action that teach
 - **Touch controls.** Tap to walk, drag to look; the layout adapts to a phone screen.
 
 ## Cikgu AI
+
+<img src="docs/screenshots/cikgu-ai.jpg" alt="The Cikgu AI panel open beside the game, answering the question: What was the Briggs Plan?" width="720">
 
 Cikgu AI is a chat panel that slides in from the right. A student can ask "What was the Briggs Plan?" or "What should I do now?" in any of the three languages.
 
