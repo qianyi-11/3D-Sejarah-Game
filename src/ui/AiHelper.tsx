@@ -4,8 +4,9 @@ import { FIGURES } from '../game/figures'
 import { translate, useT } from '../i18n'
 import { ALL_CARDS, stepDef, useGame } from '../state/store'
 
-/* The AI helper ("Cikgu AI", answered by Gemini): a round button that opens a chat panel sliding
-   in from the right, a quarter of the screen wide.
+/* The AI helper ("Cikgu AI"): a round button that opens a chat panel sliding in from the right, a
+   quarter of the screen wide. It is drawn in the game's own colours; which model answers is a
+   server detail (see api/ask.ts) and is not shown to the player.
 
    The browser never holds the API key. Questions go to /api/ask on this project's own server
    (see server/ask.ts), which adds the key from the .env file and asks Gemini. */
@@ -82,22 +83,25 @@ export const useAi = create<AiState>((set, get) => ({
   },
 }))
 
-/** A four-pointed sparkle, the usual sign for an AI helper. */
-function Sparkle() {
+/** The helper's own mark: a teacher's cap ("cikgu" means teacher), drawn for this game. */
+function Cap() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden>
-      <path d="M12 1.5c.7 5.6 4.9 9.8 10.5 10.5C16.9 12.7 12.7 16.9 12 22.5 11.3 16.9 7.1 12.7 1.5 12 7.1 11.3 11.3 7.1 12 1.5z" />
+      <path d="M12 4 1.5 9.2 12 14.4l10.5-5.2L12 4z" />
+      <path d="M6 12.9v3.6c0 1.5 2.7 2.7 6 2.7s6-1.2 6-2.7v-3.6l-6 3-6-3z" />
+      <path d="M20.6 10.4h1.4v5.4h-1.4z" />
     </svg>
   )
 }
 
-/** The round button that opens and closes the helper. */
+/** The button that opens and closes the helper: the cap and the name, or just the cap on a phone. */
 export function AiButton() {
   const t = useT()
   const open = useAi((s) => s.open)
   return (
     <button className={'ai-btn' + (open ? ' on' : '')} onClick={() => useAi.getState().setOpen(!open)} aria-label={t('ai.title')} aria-expanded={open} title={t('ai.title')}>
-      <Sparkle />
+      <Cap />
+      <span className="wide-only">{t('ai.title')}</span>
     </button>
   )
 }
@@ -131,7 +135,7 @@ export function AiPanel() {
     <aside className={'ai-panel' + (open ? ' open' : '')} aria-hidden={!open} inert={!open}>
       <header>
         <span className="ai-mark">
-          <Sparkle />
+          <Cap />
         </span>
         <div>
           <strong>{t('ai.title')}</strong>
