@@ -1,5 +1,5 @@
 {
-  "app.title": "Pulau Sejarah",
+  "app.title": "JomSEJARAH",
   "app.tagline": "一座岛，一段马来西亚历史",
   "hub.briggs.title": "新村里的生活",
   "hub.briggs.sub": "布里格斯计划 · 1948–1960",
@@ -322,7 +322,7 @@
   "hub.restart.ask": "要从头开始吗？XP、故事进度、历史卡和已发现的人物都会被清除。",
   "hub.restart.yes": "是的，重新开始",
   "ai.title": "Cikgu AI",
-  "ai.sub": "由 Gemini 回答",
+  "ai.sub": "你的历史小帮手",
   "ai.hello": "你好！我是 Cikgu AI。你可以问我紧急状态、布里格斯计划或新村的问题，卡关了也可以问我要提示。",
   "ai.placeholder": "输入你的问题…",
   "ai.send": "发送",
@@ -335,5 +335,5 @@
   "ai.err.badkey": "Gemini 不接受这个 API 密钥。请检查 .env 文件里的 GEMINI_API_KEY。",
   "ai.err.busy": "现在提问太多了，请稍后再试。",
   "ai.err.blocked": "抱歉，这个问题我回答不了。换个方式问问看。",
-  "ai.err.failed": "抱歉，连接不上 Gemini。请检查网络后再试。"
+  "ai.err.failed": "抱歉，我现在回答不了。请检查网络后再试。"
 }

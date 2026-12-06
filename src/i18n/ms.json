@@ -1,5 +1,5 @@
 {
-  "app.title": "Pulau Sejarah",
+  "app.title": "JomSEJARAH",
   "app.tagline": "Terokai sejarah Malaysia, satu pulau pada satu masa",
   "hub.briggs.title": "Hidup di Kampung Baru",
   "hub.briggs.sub": "Rancangan Briggs · 1948–1960",
@@ -322,7 +322,7 @@
   "hub.restart.ask": "Mula cerita dari awal? XP, kedudukan kamu dalam cerita, kad sejarah dan tokoh yang ditemui akan dipadam.",
   "hub.restart.yes": "Ya, mula semula",
   "ai.title": "Cikgu AI",
-  "ai.sub": "Dijawab oleh Gemini",
+  "ai.sub": "Pembantu Sejarah kamu",
   "ai.hello": "Hai! Saya Cikgu AI. Tanya saya tentang Darurat, Rancangan Briggs atau Kampung Baru, atau minta petunjuk jika kamu tersekat.",
   "ai.placeholder": "Taip soalan kamu…",
   "ai.send": "Hantar",
@@ -335,5 +335,5 @@
   "ai.err.badkey": "Gemini menolak kunci API ini. Semak GEMINI_API_KEY dalam fail .env.",
   "ai.err.busy": "Terlalu banyak soalan sekarang. Cuba lagi sebentar nanti.",
   "ai.err.blocked": "Maaf, saya tidak dapat menjawab soalan itu. Cuba tanya dengan cara lain.",
-  "ai.err.failed": "Maaf, saya tidak dapat menghubungi Gemini. Semak sambungan internet dan cuba lagi."
+  "ai.err.failed": "Maaf, saya tidak dapat menjawab sekarang. Semak sambungan internet dan cuba lagi."
 }

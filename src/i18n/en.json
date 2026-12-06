@@ -1,5 +1,5 @@
 {
-  "app.title": "Pulau Sejarah",
+  "app.title": "JomSEJARAH",
   "app.tagline": "Explore Malaysia's history, one island at a time",
   "hub.briggs.title": "Life in a New Village",
   "hub.briggs.sub": "The Briggs Plan · 1948–1960",
@@ -322,7 +322,7 @@
   "hub.restart.ask": "Start the story from the beginning? Your XP, your place in the story, your history cards and the figures you have met will all be cleared.",
   "hub.restart.yes": "Yes, start again",
   "ai.title": "Cikgu AI",
-  "ai.sub": "Answered by Gemini",
+  "ai.sub": "Your history helper",
   "ai.hello": "Hi! I am Cikgu AI. Ask me about the Emergency, the Briggs Plan or the New Villages, or ask for a hint if you are stuck.",
   "ai.placeholder": "Type your question…",
   "ai.send": "Send",
@@ -335,5 +335,5 @@
   "ai.err.badkey": "Gemini rejected this API key. Check GEMINI_API_KEY in the .env file.",
   "ai.err.busy": "Too many questions right now. Try again in a moment.",
   "ai.err.blocked": "Sorry, I cannot answer that one. Try asking in another way.",
-  "ai.err.failed": "Sorry, I could not reach Gemini. Check the internet connection and try again."
+  "ai.err.failed": "Sorry, I cannot answer right now. Check the internet connection and try again."
 }
